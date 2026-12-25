@@ -15,7 +15,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 
-UA = {"User-Agent": "Mozilla/5.0 (Amrit morning drop)", "Accept": "application/json"}
+UA = {"User-Agent": "Mozilla/5.0 (Akshaya morning drop)", "Accept": "application/json"}
 HARDWARE = re.compile(r"\b(hardware|robotics?|iot|drones?|embedded|arduino|raspberry|"
                       r"electronics|pcb|circuit|makeathon)\b", re.I)
 MONTHS = {m: i for i, m in enumerate(

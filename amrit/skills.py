@@ -470,7 +470,7 @@ def duration(minutes: int) -> str:
 
 
 def summary_line(today: date | None = None) -> str:
-    """One line of counts for chat's view of Amrit's own state."""
+    """One line of counts for chat's view of Akshaya's own state."""
     st = stats(load(), today or today_())
     c = st["counts"]
     return (f"Skills: {c['learning']} learning, {c['planned']} planned "

@@ -1,5 +1,5 @@
 """Regressions from real chats: claimed actions, wrong weekdays, a search query as the
-answer, slow and wrong mail answers, web searches about Amrit's own cards."""
+answer, slow and wrong mail answers, web searches about Akshaya's own cards."""
 
 import asyncio
 import json
@@ -100,7 +100,7 @@ def test_focus_mode_really_starts_and_the_model_is_told():
     d.start_timer = lambda *a, **k: started.append(a) or {"label": "Focus"}
     out = say(d, "turn on focus mode for 50 minutes")
     assert started == [(50, "Focus", True)]   # the typed number beats the model's
-    assert "amrit.action timer_start" in tools(out)
+    assert "akshaya.action timer_start" in tools(out)
     assert "<action_result>\nDONE: Focus mode started for 50 minutes" in model.prompts[-1]
     assert out[-1]["type"] == "done" and out[-1]["action"]
     d.log.close()
@@ -109,7 +109,7 @@ def test_focus_mode_really_starts_and_the_model_is_told():
 def test_no_action_without_one_and_the_prompt_forbids_claiming():
     d, model, _ = make(classify("none"))
     out = say(d, "turn on the radio")
-    assert not [t for t in tools(out) if str(t).startswith("amrit.action")]
+    assert not [t for t in tools(out) if str(t).startswith("akshaya.action")]
     assert "Never say you started" in model.prompts[-1]
     assert "<action_result>\n" not in model.prompts[-1]
     d.log.close()

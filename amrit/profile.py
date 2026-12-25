@@ -1,7 +1,7 @@
 """Your profile: tech stack, skills, certificates, education, links and resume.
 
 Stored as ~/.amrit/profile.json, on this laptop only. Nothing here is sent to a model.
-The tech stack is also worked out from the git repos Amrit has scanned, so it fills itself.
+The tech stack is also worked out from the git repos Akshaya has scanned, so it fills itself.
 """
 
 from __future__ import annotations

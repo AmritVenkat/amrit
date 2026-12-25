@@ -183,7 +183,7 @@ class Bubble(QWidget):
 # ---- a web shot across the screen -------------------------------------------------
 
 class StrikeOverlay(QWidget):
-    """A click-through, full-screen layer: when a task finishes Amrit shoots a line of web
+    """A click-through, full-screen layer: when a task finishes Akshaya shoots a line of web
     from its raised leg up to the top of the screen, where it sticks with a splat, then the
     line slackens and fades. Lives ~0.9 s. No flashing at all."""
 
@@ -322,7 +322,7 @@ class Robot(QWidget):
         return {**self.state, "offline": not self.online}
 
     def _strike(self) -> None:
-        """A run of work ended: Amrit shoots web (and across the screen, if allowed)."""
+        """A run of work ended: Akshaya shoots web (and across the screen, if allowed)."""
         self.face.strike()
         if self.face.reduced_motion or not self.lightning or not self.isVisible():
             return

@@ -346,7 +346,7 @@ def test_config_section_is_appended_to_an_old_config():
 
 @pytest.mark.parametrize("md,plain", [
     ("# Title\n\n- one\n- **two**", "Title. one. two."),
-    ("Run `amrit voice` now.", "Run amrit voice now."),
+    ("Run `akshaya voice` now.", "Run akshaya voice now."),
     ("Before\n```\nrm x\n```\nAfter", "Before. code omitted. After."),
     ("Cut off\n```py\nx = 1", "Cut off. code omitted."),
     ("Scores:\n| a | b |\n|---|---|\n| 1 | 2 |\n", "Scores: see the screen."),

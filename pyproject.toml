@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "amrit-agent"
 version = "1.0.0"
-description = "Amrit: a personal AI agent that runs on your laptop as a background service."
+description = "Akshaya: a personal AI agent that runs on your laptop as a background service."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -27,6 +27,7 @@ robot = ["PySide6>=6.7"]
 voice = ["faster-whisper>=1.0", "sounddevice>=0.4", "keyboard>=0.13", "comtypes>=1.4"]
 
 [project.scripts]
+akshaya = "amrit.cli:main"
 amrit = "amrit.cli:main"
 
 [tool.setuptools.packages.find]

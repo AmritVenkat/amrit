@@ -29,10 +29,10 @@ fn state() -> Option<(u16, String)> {
 /// Send one request; call `on_msg` for every reply line until the daemon closes the
 /// connection or `on_msg` returns false.
 pub async fn stream<F: FnMut(Value) -> bool>(method: &str, params: Value, mut on_msg: F) -> Result<(), String> {
-    let (port, token) = state().ok_or("Amrit's daemon isn't running. Start it: amrit start")?;
+    let (port, token) = state().ok_or("Akshaya's daemon isn't running. Start it: akshaya start")?;
     let sock = TcpStream::connect(("127.0.0.1", port))
         .await
-        .map_err(|_| "Amrit's daemon isn't answering. Start it: amrit start".to_string())?;
+        .map_err(|_| "Akshaya's daemon isn't answering. Start it: akshaya start".to_string())?;
     let (r, mut w) = sock.into_split();
     let req = json!({"token": token, "method": method, "params": params});
     w.write_all(format!("{req}\n").as_bytes()).await.map_err(|e| e.to_string())?;

@@ -1,4 +1,4 @@
-"""amrit doctor: one screen that says what works, what's missing, and the exact fix."""
+"""akshaya doctor: one screen that says what works, what's missing, and the exact fix."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import sys
 from rich.console import Console
 
 from amrit import client, config
+from amrit.naming import COMMAND
 
 console = Console(highlight=False)
 
@@ -43,14 +44,14 @@ def checks() -> list[tuple[str, str, str, str]]:
         cfg = config.load()
         add(OK, "config", str(config.config_path()))
     except Exception as e:  # tomllib error, BOM, bad value
-        add(BAD, "config", f"can't read: {e}", "fix or delete ~/.amrit/config.toml, then amrit init")
+        add(BAD, "config", f"can't read: {e}", "fix or delete ~/.amrit/config.toml, then akshaya init")
         return out
 
     running = asyncio.run(client.is_running())
     st = client.read_state() or {}
     add(OK if running else BAD, "daemon",
         f"running (pid {st.get('pid')}, port {st.get('port')})" if running else "not running",
-        "" if running else "amrit daemon start")
+        "" if running else "akshaya daemon start")
 
     local_on = True
     try:
@@ -78,7 +79,7 @@ def checks() -> list[tuple[str, str, str, str]]:
             "" if emb else f"ollama pull {cfg.embed_model}")
     except LookupError:
         add(OK, "ollama", "off by you (saves RAM); mail and file questions need it",
-            "amrit local on")
+            "akshaya local on")
     except Exception:
         add(BAD, "ollama", f"not reachable at {cfg.ollama_url}",
             "install from ollama.com and start it")
@@ -94,7 +95,7 @@ def checks() -> list[tuple[str, str, str, str]]:
                   for p in ("groq", "gemini", "tavily", "brave", "github", "telegram")}
         add(OK, "keyring", backend)
         for p, n in counts.items():
-            fix = f"amrit keys add {p}" if n == 0 else ""
+            fix = f"akshaya keys add {p}" if n == 0 else ""
             need = p in ("groq", "gemini")
             add(OK if n else (WARN if need else "[dim]·[/]"), f"keys.{p}",
                 f"{n} usable" if n else "none", fix)
@@ -107,10 +108,10 @@ def checks() -> list[tuple[str, str, str, str]]:
         if gg.is_connected():
             add(OK, "google", "connected")
         elif gg.client_file().exists():
-            add(WARN, "google", "client file present, not signed in", "amrit google login")
+            add(WARN, "google", "client file present, not signed in", "akshaya google login")
         else:
             add(WARN, "google", "not set up (Gmail, Calendar, Tasks)",
-                "save the OAuth client as ~/.amrit/credentials.json, then amrit google login")
+                "save the OAuth client as ~/.amrit/credentials.json, then akshaya google login")
         for a in gg.extra_accounts():
             add(OK, f"google.{a['label']}", f"{a['email'] or 'connected'} (mail only)")
     except Exception as e:
@@ -120,9 +121,9 @@ def checks() -> list[tuple[str, str, str, str]]:
         else "no ntfy topic: no phone pushes or Yes/No buttons",
         "" if cfg.ntfy_topic else "set \\[notify] ntfy_topic in ~/.amrit/config.toml")
 
-    on_path = shutil.which("amrit") is not None
-    add(OK if on_path else WARN, "PATH", "amrit command found" if on_path
-        else "amrit only works by full path",
+    on_path = shutil.which(COMMAND) is not None
+    add(OK if on_path else WARN, "PATH", "akshaya command found" if on_path
+        else "akshaya only works by full path",
         "" if on_path else "add %USERPROFILE%\\.amrit\\bin to your user PATH")
 
     for extra, mods in (("robot", ("PySide6",)), ("voice", ("faster_whisper", "sounddevice",
@@ -149,7 +150,7 @@ def checks() -> list[tuple[str, str, str, str]]:
                 winreg.QueryValueEx(k, "AmritAgent")
             add(OK, "autostart", "on")
         except OSError:
-            add("[dim]·[/]", "autostart", "off", "amrit autostart on")
+            add("[dim]·[/]", "autostart", "off", "akshaya autostart on")
 
     size = _dir_size(config.home()) / 1e6
     add(OK if size < 2000 else WARN, "storage", f"~/.amrit uses {size:.0f} MB",
@@ -159,7 +160,7 @@ def checks() -> list[tuple[str, str, str, str]]:
 
 def run() -> int:
     rows = checks()
-    console.print("[bold]Amrit doctor[/]\n")
+    console.print("[bold]Akshaya doctor[/]\n")
     for st, area, detail, fix in rows:
         console.print(f" {st} {area:<12} {detail}" + (f"\n   [dim]→ {fix}[/]" if fix else ""))
     bad = sum(1 for r in rows if r[0] == BAD)

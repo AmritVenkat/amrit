@@ -1,6 +1,6 @@
-# Amrit phone app: link protocol (v1)
+# Akshaya phone app: link protocol (v1)
 
-The Android app talks to the Amrit daemon on the laptop over **Tailscale** (WireGuard, private,
+The Android app talks to the Akshaya daemon on the laptop over **Tailscale** (WireGuard, private,
 nothing opened to the internet). The daemon's normal TCP port stays on 127.0.0.1; the phone
 link is a second, small HTTP listener.
 
@@ -17,18 +17,18 @@ link is a second, small HTTP listener.
 - Tailscale is rechecked every 60 s: the listener starts, stops or moves with it.
 
 ## Pairing
-1. Laptop: `amrit phone app` (CLI) prints a QR code (terminal, via `segno`) plus the text.
+1. Laptop: `akshaya phone app` (CLI) prints a QR code (terminal, via `segno`) plus the text.
    QR text: `amrit://pair?h=<tailscale-ip>&p=<port>&c=<code>&n=<laptop name>`
    `code` = 8 random base32 chars, one use, valid 10 minutes, 5 wrong tries cancels it.
    `n` is percent-encoded UTF-8. `h` must be a literal dotted IPv4 (the app refuses names).
 2. Phone: `POST /v1/pair` `{"code": "...", "device": "Pixel 7"}`
-   -> `200 {"token": "<43-char base64url>", "device_id": "d3", "name": "Amrit"}`
+   -> `200 {"token": "<43-char base64url>", "device_id": "d3", "name": "Akshaya"}`
    The app treats 409 as too many devices, 429 as banned, 503 as local-only and any other
    non-200 as a wrong or expired code.
    Daemon stores only `sha256(token)` in `~/.amrit/devices.json` (owner-only).
    Errors: `401 {"error": "bad code"}` (wrong, expired, used or cancelled code),
    `409 {"error": "too many devices"}` (5 are paired), `400`, `429`, `503` as below.
-3. `amrit phone devices` lists `{id, device, paired, last_seen}`; `amrit phone revoke <id>`.
+3. `akshaya phone devices` lists `{id, device, paired, last_seen}`; `akshaya phone revoke <id>`.
 
 ## Calls
 `POST /v1/call` with `Authorization: Bearer <token>` and body `{"method": str, "params": {}}`.
@@ -57,7 +57,7 @@ Parameters the laptop enforces:
 - `watch`: `human` is always on. `inbox`: `status` defaults to `pending`.
 - Other unknown params are ignored.
 
-`GET /v1/methods` (auth) -> `{"methods": [...], "name": "Amrit", "version": "..."}`
+`GET /v1/methods` (auth) -> `{"methods": [...], "name": "Akshaya", "version": "..."}`
 
 Every phone call is logged as an event with trigger `app` (params redacted, never logged for
 chat text beyond the normal user_input event).
@@ -92,7 +92,7 @@ Fixed allow-list, nothing else (no free keys, no commands, no paths):
 | `screen_off` | monitors off (SC_MONITORPOWER); any key or mouse wakes them |
 | `sleep` | SetSuspendState (sleep). The link drops; the app shows "Laptop is asleep". Needs `"confirm": true` in params or returns error |
 | `focus_25` | starts a 25-min focus timer (same as the robot menu) |
-| `open_window` | opens the Amrit window on the laptop (desktop app `--panel`) |
+| `open_window` | opens the Akshaya window on the laptop (desktop app `--panel`) |
 Every action is logged (trigger `app`, action name only). Rate limit: 20 actions / 10 s.
 `lock`, `screen_off` and the key actions are done before the reply. `sleep` replies first and
 sleeps about 1 s later. A successful reply means the key was sent, not that an app reacted.
@@ -107,10 +107,10 @@ sleeps about 1 s later. A successful reply means the key was sent, not that an a
 
 ### `deck_screen` `{"max_width": 960}` -> `{"type": "deck_screen", "jpeg_b64": str, "w": int, "h": int}`
 A downscaled JPEG (quality ~55, max_width clamped 320..1280) of the primary monitor.
-**Off unless the user turned it on**: at the laptop with `amrit deck screen on|off` (config
+**Off unless the user turned it on**: at the laptop with `akshaya deck screen on|off` (config
 `[deck] screen_view = false` by default), or from the phone for 30 minutes (`deck_screen_set`).
 When off: `{"type": "error", "message": "screen view is
-off: run amrit deck screen on"}`. Never in local-only mode (whole link is off then anyway).
+off: run akshaya deck screen on"}`. Never in local-only mode (whole link is off then anyway).
 Max 2 frames / second per device: a faster request waits for its slot, and returns an error
 only when several are already queued. Never written to disk or logs. Other errors (locked screen,
 for one) also come as `{"type": "error", "message": ...}`.
@@ -144,7 +144,7 @@ Bridge: `AmritNative.authenticate(callId, reason)` -> `window.amrit.onAuth(callI
   every 3 s while visible, stops when hidden.
 - **Screen** mode: shows `deck_screen` frames (~1 fps while visible, pinch-zoom). When screen
   view is off it shows a "Turn on screen view" button and asks for no frames; while on, a
-  "Live · N min left" pill and "Turn off". The `amrit deck screen on` command is only a fallback
+  "Live · N min left" pill and "Turn off". The `akshaya deck screen on` command is only a fallback
   hint under the laptop's error message. The Deck screen has the same control as a toggle row
   (app 1.4.0, versionCode 5). Disabled while offline.
 - App version 1.1.0, versionCode 2 (same signing key, installs over 1.0).
@@ -169,11 +169,11 @@ display no longer shows it):
 }
 ```
 
-Session states come from Claude Code hooks sent through `amrit hook`: `SessionStart` -> idle,
+Session states come from Claude Code hooks sent through `akshaya hook`: `SessionStart` -> idle,
 `UserPromptSubmit` -> working (the prompt text is never stored or sent), `Notification` ->
 needs_you, `Stop` -> finished (adds a turn and its working minutes), `SessionEnd` -> removed.
-A session with no hook for 12 h is dropped. `amrit hook setup` prints the snippet for all five
-events; `amrit hook install` makes an Approvals card that, after Yes, merges the hooks into
+A session with no hook for 12 h is dropped. `akshaya hook setup` prints the snippet for all five
+events; `akshaya hook install` makes an Approvals card that, after Yes, merges the hooks into
 `~/.claude/settings.json` (backup kept, existing hooks preserved).
 
 Laptop details (no field or name changes to the above):
@@ -194,5 +194,5 @@ Left: big clock + date, then the **next event** card (title, start, "in 48 min" 
 current one highlighted). Right: **Claude Code** panel: each session as a row (project, state
 chip: Working spinner / Needs your OK in red with a pulse + one phone vibration when it first
 appears / Finished x min ago), and a footer "Today: N turns · M min of Claude work". If
-`hooks` is false: "Claude Code isn't connected yet — on the laptop run: amrit hook install".
+`hooks` is false: "Claude Code isn't connected yet — on the laptop run: akshaya hook install".
 Bottom strip: cards waiting, CPU / RAM / battery small bars, local-only badge. No timer ring.

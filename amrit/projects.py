@@ -43,7 +43,7 @@ PKG_HINTS = {  # dependency name -> label, read from package.json / requirements
 _NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 # A repo's own .git/config can make git run programs (fsmonitor, hooks, filters, gpg...).
-# Repos unpacked from a zip keep that config, so Amrit refuses repos that set any of these
+# Repos unpacked from a zip keep that config, so Akshaya refuses repos that set any of these
 # and also overrides the dangerous settings on every call.
 DANGEROUS_CONFIG = re.compile(
     r"^(filter\.|include\.|includeif\.|core\.(fsmonitor|hookspath|pager|editor|sshcommand|"

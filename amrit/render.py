@@ -1,4 +1,4 @@
-"""How events look in the terminal (amrit watch, amrit log, inline in amrit chat)."""
+"""How events look in the terminal (akshaya watch, akshaya log, inline in akshaya chat)."""
 
 from __future__ import annotations
 

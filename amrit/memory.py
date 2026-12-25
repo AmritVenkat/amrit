@@ -1,4 +1,4 @@
-"""What Amrit knows about you. All of it is visible and editable with `amrit memory`.
+"""What Akshaya knows about you. All of it is visible and editable with `akshaya memory`.
 
   facts      : profile, goals, skills, routines, preferences, notes
   summaries  : short rolling notes of past chats (never full transcripts)
@@ -198,7 +198,7 @@ class Memory:
         parts: list[str] = []
         facts = self.facts()
         if facts:
-            parts.append("What you know about the user (from `amrit memory`):")
+            parts.append("What you know about the user (from `akshaya memory`):")
             for f in facts:
                 parts.append(f"- [{f['kind']}] {f['text']}")
         projs = self.projects()[:15]

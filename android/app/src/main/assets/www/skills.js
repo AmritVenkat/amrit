@@ -115,7 +115,7 @@ function reset() {
 function render() {
   paintHome();
   if (!has("skill_list")) {
-    message("Update Amrit on the laptop to use Skills.");
+    message("Update Akshaya on the laptop to use Skills.");
     $("skilladd").hidden = true;
     return;
   }
@@ -497,7 +497,7 @@ function details(s) {
       ul.append(li);
     }
     out.push(ul);
-  } else out.push(el("p", "muted", "No plan yet. Amrit can write 5–8 steps."));
+  } else out.push(el("p", "muted", "No plan yet. Akshaya can write 5–8 steps."));
   const plan = needs(button(steps.length ? "Redo the plan" : "Make a plan", steps.length ? "small" : "primary big", async () => {
     if (steps.length && !confirm("Replace these milestones with a new plan?")) return;
     plan.textContent = "Writing the plan…";

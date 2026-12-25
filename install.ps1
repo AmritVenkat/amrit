@@ -1,4 +1,4 @@
-# One-command install for Amrit on Windows.
+# One-command install for Akshaya on Windows.
 # Run from the repo folder:  powershell -ExecutionPolicy Bypass -File .\install.ps1
 # Optional: -NoRobot -NoVoice to skip the floating robot / push-to-talk extras.
 param([switch]$NoRobot, [switch]$NoVoice)
@@ -22,7 +22,7 @@ $venvPy = ".\.venv\Scripts\python.exe"
 $extras = @("dev")
 if (-not $NoRobot) { $extras += "robot" }
 if (-not $NoVoice) { $extras += "voice" }
-Step "Installing Amrit [$($extras -join ',')]"
+Step "Installing Akshaya [$($extras -join ',')]"
 & $venvPy -m pip install -q -e ".[$($extras -join ',')]"
 
 Step "Local model (Ollama)"
@@ -41,14 +41,14 @@ $bin = Join-Path $HOME ".amrit\bin"
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
 if (($userPath -split ";") -notcontains $bin) {
     [Environment]::SetEnvironmentVariable("Path", "$userPath;$bin", "User")
-    Write-Host "Added. Open a new terminal for 'amrit' to work everywhere."
+    Write-Host "Added. Open a new terminal for 'akshaya' to work everywhere."
 } else { Write-Host "Already on PATH." }
 
-Step "Starting Amrit"
+Step "Starting Akshaya"
 & .\.venv\Scripts\amrit.exe daemon start
 & .\.venv\Scripts\amrit.exe doctor
 
 Write-Host "`nNext:" -ForegroundColor Green
-Write-Host "  amrit keys add groq         (free key: console.groq.com)"
-Write-Host "  amrit robot                 (floating robot)"
-Write-Host "  amrit autostart on          (start at sign-in)"
+Write-Host "  akshaya keys add groq         (free key: console.groq.com)"
+Write-Host "  akshaya robot                 (floating robot)"
+Write-Host "  akshaya autostart on          (start at sign-in)"

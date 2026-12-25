@@ -1,4 +1,5 @@
 import asyncio
+import os
 
 import pytest
 
@@ -245,16 +246,16 @@ def test_db_path_adopts_old_database():
     assert not old.exists()
 
 
-def test_bot_name_is_fixed_to_amrit():
+def test_bot_name_is_fixed():
     from amrit import profile
     from amrit.naming import CREDIT, bot_name
 
-    assert bot_name() == "Amrit" and CREDIT == "Built by Amrit"
+    assert bot_name() == "Akshaya" and CREDIT == "Built by Amrit"
     profile.save({**profile.empty(), "bot_name": "Spidey"})   # an old profile field is ignored
-    assert bot_name() == "Amrit" and "bot_name" not in profile.load()
+    assert bot_name() == "Akshaya" and "bot_name" not in profile.load()
     from amrit.agent import SYSTEM_PROMPT
 
-    assert SYSTEM_PROMPT.format(bot=bot_name(), today="x").startswith("You are Amrit,")
+    assert SYSTEM_PROMPT.format(bot=bot_name(), today="x").startswith("You are Akshaya,")
 
 
 def test_old_names_are_migrated(tmp_path, monkeypatch):
@@ -284,3 +285,48 @@ def test_old_names_are_migrated(tmp_path, monkeypatch):
     monkeypatch.setattr(gg, "_keyring", lambda: KR())
     assert gg.read_secret("google:oauth") == "{}" and store[(gg.SERVICE, "google:oauth")] == "{}"
 
+
+
+def test_new_command_name_joins_the_old_one(amrit_home):
+    """After an update both `akshaya` and `amrit` work; the Claude Code hook uses the old shim."""
+    from amrit import cli
+    from amrit.naming import COMMAND
+
+    bin_dir = amrit_home / "bin"
+    cli.ensure_command()
+    assert not bin_dir.exists()                       # nothing to update before init
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "amrit.cmd").write_text("old", encoding="ascii")
+    cli.ensure_command()
+    if os.name == "nt":
+        new, old = (bin_dir / f"{COMMAND}.cmd").read_text(), (bin_dir / "amrit.cmd").read_text()
+        assert new == old and "amrit.exe" in new
+
+
+def test_hooks_are_recognised_under_both_command_names():
+    from amrit.agent_bridge import _OURS
+    from amrit.naming import COMMAND
+
+    for cmd in ("amrit hook", f"{COMMAND} hook", '"C:/x/.amrit/bin/amrit.cmd" hook',
+                f'"C:/x/.amrit/bin/{COMMAND}.cmd" hook'):
+        assert _OURS.search(cmd), cmd
+
+
+def test_page_and_desktop_app_show_the_same_name():
+    """The name is typed out where Python can't fill it in: they must all match bot_name()."""
+    import re
+    from pathlib import Path
+
+    from amrit.naming import bot_name
+
+    root, name = Path(__file__).resolve().parents[1], bot_name()
+    html = (root / "amrit/robot/ui/panel.html").read_text(encoding="utf-8")
+    title = re.search(r'id="introTitle".*?</h1>', html)[0]
+    assert "".join(re.findall(r"<span>(.)</span>", title)) == name.upper()
+    assert f'id="brandWord">{name.upper()}<' in html
+    for f in ("desktop/src/main.rs", "desktop/src/robot/mod.rs", "desktop/tauri.conf.json",
+              "android/app/src/main/res/values/strings.xml",
+              "android/app/src/main/assets/www/index.html"):
+        text = (root / f).read_text(encoding="utf-8")
+        assert name in text, f
+        assert not re.search(r"(Open|Start|Talk to|Ask|Message|Update) Amrit\b", text), f

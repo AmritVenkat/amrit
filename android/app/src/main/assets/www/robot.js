@@ -1,4 +1,4 @@
-// Amrit's mascot, an upside-down robot on a web line. Drawing code from the desktop canvas
+// Akshaya's mascot, an upside-down robot on a web line. Drawing code from the desktop canvas
 // port (git 6c69b17:amrit/robot/ui/robot.js); the phone has its own helmet, visor and scarf.
 "use strict";
 (() => {

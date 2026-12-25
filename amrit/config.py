@@ -1,6 +1,6 @@
 """Paths and settings.
 
-Amrit keeps its runtime data (logs, database, config) in ~/.amrit so it never
+Akshaya keeps its runtime data (logs, database, config) in ~/.amrit so it never
 mixes with the source code. Set AMRIT_HOME to use another folder (tests do).
 """
 
@@ -13,9 +13,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_CONFIG = """\
-# Amrit settings. Edit freely; restart the daemon after changes:
-#   amrit daemon stop && amrit daemon start
-# API keys never go in this file. They live in the OS keyring (amrit keys, Phase 2).
+# Akshaya settings. Edit freely; restart the daemon after changes:
+#   akshaya daemon stop && akshaya daemon start
+# API keys never go in this file. They live in the OS keyring (akshaya keys, Phase 2).
 
 [models]
 ollama_url = "http://127.0.0.1:11434"
@@ -43,11 +43,11 @@ groq = 400000
 gemini = 1000000
 
 [privacy]
-# true = everything stays on the local model. Toggle at runtime: amrit privacy on|off
+# true = everything stays on the local model. Toggle at runtime: akshaya privacy on|off
 mode = false
 
 [files]
-# Folders Amrit may read. Secrets (.ssh, .env, keys, browser profiles) are always skipped.
+# Folders Akshaya may read. Secrets (.ssh, .env, keys, browser profiles) are always skipped.
 roots = ["~/Projects", "~/dev", "~/Documents", "~/Downloads", "~/Desktop",
          "~/OneDrive/Documents", "~/OneDrive/Desktop"]
 # Also treat git repos sitting directly in your home folder (like ~/Buddy) as projects.
@@ -94,13 +94,13 @@ night_end = 7
 enabled = true
 hotkey = "right_ctrl"
 # Read answers out loud with the built-in Windows voice. rate is -10 (slow) to 10;
-# voice_name is part of an installed voice's name, e.g. "Zira" (amrit voice voices)
+# voice_name is part of an installed voice's name, e.g. "Zira" (akshaya voice voices)
 speak = true
 rate = 1
 voice_name = ""
 # Free the speech model's RAM after this many idle minutes (0 = right after each use)
 unload_minutes = 10
-# Old Qt robot only (amrit start --qt): ask Amrit / type into the focused app
+# Old Qt robot only (akshaya start --qt): ask Akshaya / type into the focused app
 ask_hotkey = "ctrl+alt+space"
 dictate_hotkey = "ctrl+alt+d"
 # faster-whisper model: tiny.en, base.en, small.en, medium.en (bigger = better, slower)
@@ -118,7 +118,7 @@ auto_lock_minutes = 10
 
 [memory]
 # Learn lasting facts about you (goals, skills, likes) from your chats, on the local model.
-# See and remove them with: amrit memory
+# See and remove them with: akshaya memory
 learn = true
 
 [morning]
@@ -152,7 +152,7 @@ ntfy_server = "https://ntfy.sh"
 ntfy_topic = ""
 
 [agents]
-# Coding agents (Claude Code) report to Amrit through hooks. Set up with: amrit hook setup
+# Coding agents (Claude Code) report to Akshaya through hooks. Set up with: akshaya hook setup
 enabled = true
 # Phone push when an agent needs you, or finishes while you are away (needs [notify] ntfy_topic)
 push = true
@@ -160,32 +160,32 @@ push = true
 idle_seconds = 120
 
 [telegram]
-# Chat with Amrit from your phone through your own Telegram bot (amrit keys add telegram main,
-# then amrit phone pair). Paused in local-only mode.
+# Chat with Akshaya from your phone through your own Telegram bot (akshaya keys add telegram main,
+# then akshaya phone pair). Paused in local-only mode.
 enabled = true
 
 [recipes]
 # After a chat that used several tools, offer to save the request as a recipe (a Yes/No card).
-# amrit recipe list|add|run|rm works either way.
+# akshaya recipe list|add|run|rm works either way.
 offer = true
 # How many different tools a turn must use before it is offered
 min_tools = 2
 
 [jobs]
 # Recurring jobs: run a recipe or a request on a schedule and send the answer to your phone
-# (amrit job add "weekdays 08:00" --recipe <name>). false stops the schedule.
+# (akshaya job add "weekdays 08:00" --recipe <name>). false stops the schedule.
 enabled = true
 # A slot missed while the laptop was off or asleep still runs if it is at most this old
 catch_up_hours = 2
 
 [remote]
-# The Android app's link, over Tailscale only (amrit phone app). Off in local-only mode.
+# The Android app's link, over Tailscale only (akshaya phone app). Off in local-only mode.
 enabled = true
 port = 8765
 
 [deck]
 # Phone control deck: let a paired phone see this laptop's screen. Off by default.
-# Change it with: amrit deck screen on|off (no restart needed)
+# Change it with: akshaya deck screen on|off (no restart needed)
 screen_view = false
 
 [skills]
@@ -365,12 +365,12 @@ def _sections(text: str) -> dict[str, str]:
 
 
 def upgrade_config(text: str) -> None:
-    """Append sections that a newer Amrit added and this config file lacks."""
+    """Append sections that a newer Akshaya added and this config file lacks."""
     have = set(re.findall(r"^\[([a-z_]+)\]\s*$", text, re.M))
     missing = [body for name, body in _sections(DEFAULT_CONFIG).items() if name not in have]
     if missing:
         with open(config_path(), "a", encoding="utf-8") as f:
-            f.write("\n# ---- added by a newer Amrit ----\n" + "\n\n".join(
+            f.write("\n# ---- added by a newer Akshaya ----\n" + "\n\n".join(
                 b.strip() + "\n" for b in missing))
 
 

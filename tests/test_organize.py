@@ -306,7 +306,7 @@ def test_bucket_list_becomes_one_task_card():
 
 
 def test_chat_knows_the_card_inbox():
-    """'what's in my inbox' reads Amrit's own cards (not Gmail) into the prompt."""
+    """'what's in my inbox' reads Akshaya's own cards (not Gmail) into the prompt."""
     cfg, log, ks, router, mem, ap, hub, model = setup({"2 cards waiting": "You have 2 cards."})
     ap.add("hackathon", "XYZ Hack", {"deadline": "2027-01-05", "mode": "online"}, "k1", 5)
     ap.add("save_recipe", 'Save recipe "Day Check"', {"prompt": "my day"}, "k2", 1)
@@ -328,7 +328,7 @@ def test_chat_knows_the_card_inbox():
 
 
 def test_chat_knows_about_itself():
-    """Questions about Amrit read the feature guide + live state; other chats don't."""
+    """Questions about Akshaya read the feature guide + live state; other chats don't."""
     cfg, log, ks, router, mem, ap, hub, model = setup({"Saved recipes: 1": "You have 1 recipe."})
     agent = Agent(log, router, mem, hub=hub, approvals=ap)
     agent.about = lambda: "Saved recipes: 1: day-check (Day Check, run 2x)"
@@ -340,10 +340,10 @@ def test_chat_knows_about_itself():
     asyncio.run(agent.chat([{"role": "user", "content": "do I have any recipes?"}], "you", send))
     assert out[-1]["text"] == "You have 1 recipe."
     tools = [m.get("event", {}).get("data", {}).get("tool") for m in out]
-    assert "amrit.about" in tools
+    assert "akshaya.about" in tools
     out.clear()
     asyncio.run(agent.chat([{"role": "user", "content": "explain binary search"}], "you", send))
-    assert "amrit.about" not in [m.get("event", {}).get("data", {}).get("tool") for m in out]
+    assert "akshaya.about" not in [m.get("event", {}).get("data", {}).get("tool") for m in out]
     agent.about = lambda: 1 / 0                # a broken state never breaks the chat
     out.clear()
     asyncio.run(agent.chat([{"role": "user", "content": "what can you do?"}], "you", send))

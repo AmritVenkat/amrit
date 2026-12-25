@@ -65,7 +65,7 @@ def load_whisper(model: str, allow_download: bool):
     except Exception:
         if not allow_download:
             raise VoiceError("The speech model isn't downloaded yet. Turn local-only mode off "
-                             "once (amrit privacy off) and try again.")
+                             "once (akshaya privacy off) and try again.")
     return WhisperModel(model, **kw)
 
 

@@ -5,15 +5,15 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>Amrit</title>
+  <title>Akshaya</title>
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
   <section id="pair" hidden>
     <canvas id="pairbot" aria-hidden="true"></canvas>
-    <h1>Amrit</h1>
+    <h1>Akshaya</h1>
     <p class="tagline">Your sidekick on the night shift</p>
-    <p class="muted">On your laptop run: <code>amrit phone app</code></p>
+    <p class="muted">On your laptop run: <code>akshaya phone app</code></p>
     <button id="scan" class="primary big">Scan QR</button>
     <label for="pairtext" class="muted">or paste the link</label>
     <input id="pairtext" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="amrit://pair?...">
@@ -29,7 +29,7 @@
     <main>
       <section id="home" class="screen">
         <header class="row end"><button id="deckbtn" class="small">&#9638; Deck</button></header>
-        <canvas id="robot" aria-label="Amrit" role="img"></canvas>
+        <canvas id="robot" aria-label="Akshaya" role="img"></canvas>
         <div id="pills" class="row center"></div>
         <button id="learnhome" type="button" class="card learn" hidden></button>
         <article id="claudehome" class="card claude" hidden>
@@ -48,14 +48,14 @@
         <div id="log" aria-live="polite"></div>
         <p class="offhint warn" hidden></p>
         <form id="composer">
-          <textarea id="msg" rows="1" placeholder="Ask Amrit…"></textarea>
+          <textarea id="msg" rows="1" placeholder="Ask Akshaya…"></textarea>
           <button id="sendbtn" class="primary" type="submit">Send</button>
         </form>
       </section>
 
       <section id="deck" class="screen" hidden>
         <h2>Control deck</h2>
-        <p id="deckoff" class="warn" hidden>Update Amrit on the laptop to use the deck.</p>
+        <p id="deckoff" class="warn" hidden>Update Akshaya on the laptop to use the deck.</p>
         <p class="offhint warn" hidden></p>
         <div id="modes"></div>
         <div id="screenrow" class="tile row" hidden>
@@ -105,7 +105,7 @@
           </dl>
         </article>
         <button id="unpair" class="big danger">Unpair this phone</button>
-        <p class="muted">To revoke its access on the laptop too: <code>amrit phone devices</code>, then <code>amrit phone revoke &lt;id&gt;</code>.</p>
+        <p class="muted">To revoke its access on the laptop too: <code>akshaya phone devices</code>, then <code>akshaya phone revoke &lt;id&gt;</code>.</p>
         <p class="muted center-text">Built by Amrit</p>
       </section>
     </main>
@@ -182,7 +182,7 @@
         <button id="screenon" class="primary needs">Turn on screen view</button>
         <p class="muted">Stays on for 30 minutes. Your laptop shows a notice.</p>
         <p id="screenoffmsg" class="warn" role="alert" hidden></p>
-        <p id="screenfallback" class="muted small-text" hidden>Or on your laptop run <code>amrit deck screen on</code></p>
+        <p id="screenfallback" class="muted small-text" hidden>Or on your laptop run <code>akshaya deck screen on</code></p>
       </div>
     </div>
   </section>

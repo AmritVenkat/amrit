@@ -27,7 +27,7 @@ Emit = Callable[..., Awaitable[None]]
 
 LOCAL_OFF = ("The local model is off, and this needs it: your mail, files and private chats "
              "never go to a cloud model. Turn it on in Access → Local model, or run: "
-             "amrit local on")
+             "akshaya local on")
 
 
 class LocalOff(ModelError):
@@ -184,7 +184,7 @@ class Router:
                         raise ModelError(str(e)) from e
                     self.keys.disable(provider, key.label, f"auth failed ({e.status})")
                     await emit("error", f"{provider} key '{key.label}' rejected ({e.status}); "
-                               f"disabled. Fix: amrit keys add {provider} --label {key.label}",
+                               f"disabled. Fix: akshaya keys add {provider} --label {key.label}",
                                ok=False, provider=provider, key_label=key.label)
                     continue
                 except ProviderError as e:
@@ -198,10 +198,10 @@ class Router:
                 self._done(route, client.last_stats, key.label, info)
                 return
 
-        why = failures[-1] if failures else "Add a key (amrit keys add groq)" + (
+        why = failures[-1] if failures else "Add a key (akshaya keys add groq)" + (
             " or start Ollama." if self.local_on else ".")
         if not self.local_on:
-            why += " The local model is off, so there was no fallback (amrit local on)."
+            why += " The local model is off, so there was no fallback (akshaya local on)."
         raise ModelError("No model available. " + why)
 
     def _done(self, route: str, stats: CallStats, key_label: str, info: dict | None) -> None:

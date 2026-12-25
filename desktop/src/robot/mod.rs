@@ -192,7 +192,7 @@ fn run(app: AppHandle, pos: (i32, i32), l: Arc<Link>) {
         let Ok(hwnd) = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
             class,
-            w!("Amrit robot"),
+            w!("Akshaya robot"),
             WS_POPUP,
             pos.0,
             pos.1,
@@ -370,7 +370,7 @@ fn free_dib(slot: &mut Option<Dib>) {
 
 const SHOT_LIFE: f32 = 0.9;
 
-/// A click-through layer for the web shot: when a task finishes Amrit shoots a line of web from
+/// A click-through layer for the web shot: when a task finishes Akshaya shoots a line of web from
 /// its free hand up toward the middle of the screen, where it sticks with a splat, slackens and
 /// fades (~0.9 s, no flashing). The window covers only the shot's box, so frames stay cheap.
 struct Shot {
@@ -401,7 +401,7 @@ fn shot_window() -> Option<HWND> {
         CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
             class,
-            w!("Amrit web shot"),
+            w!("Akshaya web shot"),
             WS_POPUP,
             0,
             0,
@@ -853,7 +853,7 @@ impl Robot {
             match d["deck_screen"].as_str() {
                 Some("on") => {
                     self.face.shield();
-                    self.say("Your phone can see this screen for 30 min. Turn off: amrit deck screen off", 12.0);
+                    self.say("Your phone can see this screen for 30 min. Turn off: akshaya deck screen off", 12.0);
                 }
                 Some("off") => self.say("Phone screen view is off.", 4.0),
                 _ => {}
@@ -1054,7 +1054,7 @@ impl Robot {
             icon, label: label.into(), hint: hint.into(), accent, action,
         };
         let mut v = vec![
-            it('\u{E945}', "Open Amrit", Action::Tab("core"), "", false),
+            it('\u{E945}', "Open Akshaya", Action::Tab("core"), "", false),
             it('\u{E8BD}', "Chat", Action::Tab("chat"), "", false),
             it('\u{E715}', "Inbox", Action::Tab("inbox"), &if pending > 0 { pending.to_string() } else { String::new() }, false),
             it('\u{E787}', "Forecast", Action::Tab("today"), "", false),
@@ -1067,14 +1067,14 @@ impl Robot {
         ];
         self.menu.n_main = v.len();
         if !self.online {
-            v.push(it('\u{E768}', "Start Amrit", Action::Start, "", true));
+            v.push(it('\u{E768}', "Start Akshaya", Action::Start, "", true));
         }
         if timer {
             v.push(it('\u{E71A}', "Stop focus", Action::StopFocus, &tt, false));
         } else {
             v.push(it('\u{E916}', "Focus 25 min", Action::Focus, "mutes alerts", false));
         }
-        v.push(it('\u{E720}', "Talk to Amrit", Action::Voice, "", false));
+        v.push(it('\u{E720}', "Talk to Akshaya", Action::Voice, "", false));
         v.push(it('\u{E70F}', "Quick note", Action::Note, "", false));
         v.push(if priv_ {
             it('\u{E785}', "Use cloud again", Action::Privacy(false), "", true)
@@ -1165,7 +1165,7 @@ impl Robot {
             Action::Close => return Some(After::Destroy),
             Action::Start => {
                 crate::start_daemon();
-                self.say("Starting Amrit…", 3.0);
+                self.say("Starting Akshaya…", 3.0);
             }
             Action::Focus => {
                 tauri::async_runtime::spawn(async move {
@@ -1613,7 +1613,7 @@ impl Robot {
             let sub = if it.hint.chars().all(|ch| ch.is_ascii_digit()) { String::new() } else { it.hint.clone() };
             (it.label.to_uppercase(), sub, if it.accent { hex(GOLD) } else { hex("#EAF6FF") })
         } else {
-            ("AMRIT".to_string(), self.menu.status.clone(), hex("#EAF6FF"))
+            ("AKSHAYA".to_string(), self.menu.status.clone(), hex("#EAF6FF"))
         };
         let ax = (cc + (R_OUT + 72.0) * self.menu.facing.cos()).clamp(110.0, SIZE - 110.0);
         let ay = (cc + (R_OUT + 72.0) * self.menu.facing.sin()).clamp(30.0, SIZE - 40.0);

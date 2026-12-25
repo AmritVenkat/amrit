@@ -1,6 +1,6 @@
 """GitHub: your repos, open PRs, review requests, assigned issues, CI status, stale branches.
 
-Uses the token stored with `amrit keys add github` (read-only scopes are enough).
+Uses the token stored with `akshaya keys add github` (read-only scopes are enough).
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ class GitHub:
     def _get(self, path: str, **params):
         r = self._c.get(path, params=params)
         if r.status_code == 401:
-            raise GitHubError("GitHub token rejected (401). Re-add it: amrit keys add github")
+            raise GitHubError("GitHub token rejected (401). Re-add it: akshaya keys add github")
         if r.status_code == 403 and r.headers.get("x-ratelimit-remaining") == "0":
             raise GitHubError("GitHub rate limit reached; try again later")
         if r.status_code >= 400:

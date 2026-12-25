@@ -1,4 +1,4 @@
-"""Start and close the Tauri desktop app (desktop/) for `amrit start` / `amrit stop`.
+"""Start and close the Tauri desktop app (desktop/) for `akshaya start` / `akshaya stop`.
 
 The app lives in the tray; `--hidden` starts it without opening the window (autostart).
 Only one copy runs: launching it again just opens the window.

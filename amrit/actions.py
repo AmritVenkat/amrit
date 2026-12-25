@@ -145,7 +145,7 @@ async def execute(card: dict, home: Path, emit: Emit, idea_fn=None) -> tuple[str
         rec = await step("recipes.save", recipes.save, p["prompt"], p.get("tools"), p.get("name"),
                          p.get("title"))
         if rec:
-            done[-1] = f"saved recipe {rec['name']} (run it: amrit recipe run {rec['name']})"
+            done[-1] = f"saved recipe {rec['name']} (run it: akshaya recipe run {rec['name']})"
             await emit("file_write", f"recipes: saved {rec['name']}", path=str(recipes.path()))
     elif kind == "claude_hooks":
         # path and command are worked out here, never taken from the card
@@ -153,10 +153,10 @@ async def execute(card: dict, home: Path, emit: Emit, idea_fn=None) -> tuple[str
         if added:
             done[-1] = (f"added Claude Code hooks: {', '.join(added)} "
                         "(restart any open Claude Code session)")
-            await emit("file_write", "claude: added Amrit's hooks to settings.json",
+            await emit("file_write", "claude: added Akshaya's hooks to settings.json",
                        path=str(agent_bridge.claude_settings_path()))
         elif added == []:
-            done[-1] = "Claude Code already had Amrit's hooks: nothing changed"
+            done[-1] = "Claude Code already had Akshaya's hooks: nothing changed"
     else:
         failed.append(f"unknown kind {kind}")
 

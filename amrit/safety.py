@@ -1,6 +1,6 @@
-"""Broad read, careful write: which folders and files Amrit may read at all.
+"""Broad read, careful write: which folders and files Akshaya may read at all.
 
-Amrit reads only inside the roots you allow (config [files] roots) and never
+Akshaya reads only inside the roots you allow (config [files] roots) and never
 touches secrets, keys, browser profiles or password stores, even inside a root.
 """
 

@@ -1,4 +1,4 @@
-"""The `amrit` command."""
+"""The `akshaya` command."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
-from amrit.naming import bot_name
+from amrit.naming import COMMAND, bot_name
 from amrit import __version__, agent_bridge, client, config
 from amrit.render import event_line
 
@@ -34,6 +34,7 @@ def _pythonw() -> str:
 
 
 def daemon_start() -> int:
+    ensure_command()
     config.ensure_home()
     if asyncio.run(client.is_running()):
         console.print(f"[green]{bot_name()}'s daemon is already running.[/]")
@@ -81,7 +82,7 @@ def daemon_status() -> int:
     try:
         st = asyncio.run(client.call("status"))
     except client.DaemonNotRunning:
-        console.print(f"[red]● {bot_name()} is not running.[/]  Start it: [bold]amrit daemon start[/]")
+        console.print(f"[red]● {bot_name()} is not running.[/]  Start it: [bold]akshaya daemon start[/]")
         return 1
     up = st["uptime_s"]
     console.print(f"[green]● {bot_name()} is running[/]  v{st['version']}  pid {st['pid']}  "
@@ -180,7 +181,7 @@ async def _render(stream, level: str) -> str | None:
             console.print(line)
         elif kind == "chunk":
             if not started_text:
-                console.print("[bold cyan]amrit ›[/] ", end="")
+                console.print("[bold cyan]akshaya ›[/] ", end="")
                 started_text = True
             console.print(msg["text"], end="", markup=False)
         elif kind == "error":
@@ -201,18 +202,18 @@ def recipe_cmd(action: str, arg: str | None, name: str | None) -> int:
         if res is None:
             return 1
         if not res["recipes"]:
-            console.print('No recipes yet. Add one: amrit recipe add "<prompt>"')
+            console.print('No recipes yet. Add one: akshaya recipe add "<prompt>"')
         for r in res["recipes"]:
             console.print(f"  {r['name']}  [dim]runs: {r['runs']}[/]  {escape(r['title'])}")
         return 0
     if not arg:
-        err.print(f"[red]Usage:[/] amrit recipe {action} <{'prompt' if action == 'add' else 'name'}>")
+        err.print(f"[red]Usage:[/] akshaya recipe {action} <{'prompt' if action == 'add' else 'name'}>")
         return 1
     if action == "add":
         res = _call("recipe_add", {"prompt": arg, "name": name})
         if res is None:
             return 1
-        console.print(f"Saved. Run it: amrit recipe run {res['recipe']['name']}")
+        console.print(f"Saved. Run it: akshaya recipe run {res['recipe']['name']}")
         return 0
     if action == "rm":
         if _call("recipe_delete", {"name": arg}) is None:
@@ -235,7 +236,7 @@ def job_cmd(action: str, arg: str | None, recipe: str | None, prompt: str | None
         if res is None:
             return 1
         if not res["jobs"]:
-            console.print(escape('No jobs yet. Try: amrit job add "weekdays 08:00" --recipe <name>'))
+            console.print(escape('No jobs yet. Try: akshaya job add "weekdays 08:00" --recipe <name>'))
         for j in res["jobs"]:
             when = ("paused" if j["paused"] else
                     "next " + time.strftime("%a %d %b %H:%M", time.localtime(j["next_run"])))
@@ -246,7 +247,7 @@ def job_cmd(action: str, arg: str | None, recipe: str | None, prompt: str | None
         return 0
     if not arg:
         what = 'add "<schedule>" (--recipe <name> | --prompt "...")' if action == "add" else f"{action} <id>"
-        err.print(f"[red]Usage:[/] amrit job {escape(what)}")
+        err.print(f"[red]Usage:[/] akshaya job {escape(what)}")
         return 1
     if action == "add":
         res = _call("job_add", {"schedule": arg, "recipe": recipe, "prompt": prompt, "title": title})
@@ -290,7 +291,7 @@ def watch(types: list[str] | None, debug: bool) -> int:
         except KeyboardInterrupt:
             return 0
         except client.DaemonNotRunning:
-            console.print("[yellow]Waiting for the daemon (amrit daemon start)…[/]")
+            console.print("[yellow]Waiting for the daemon (akshaya daemon start)…[/]")
         try:
             time.sleep(3)
         except KeyboardInterrupt:
@@ -368,19 +369,35 @@ def _fix_user_path(bin_dir: str) -> None:
         pass
 
 
+def _write_shims(bin_dir: Path) -> None:
+    """The command under its new name and as `amrit`, which older hooks and habits still use."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    text = f'@echo off\r\n"{Path(sys.executable).with_name("amrit.exe")}" %*\r\n'
+    for name in (COMMAND, "amrit"):
+        (bin_dir / f"{name}.cmd").write_text(text, encoding="ascii")
+
+
+def ensure_command() -> None:
+    """After an update: an install that has the `amrit` shim gets the new name's shim too."""
+    bin_dir = config.home() / "bin"
+    if os.name == "nt" and (bin_dir / "amrit.cmd").exists() and not (bin_dir / f"{COMMAND}.cmd").exists():
+        try:
+            _write_shims(bin_dir)
+        except OSError:
+            pass   # `amrit` still works
+
+
 def init_cmd() -> int:
     from amrit.llm import ollama_models
 
     config.ensure_home()
     cfg = config.load()
-    shim = config.home() / "bin" / "amrit.cmd"
     if os.name == "nt":
-        shim.parent.mkdir(exist_ok=True)
-        shim.write_text(f'@echo off\r\n"{Path(sys.executable).with_name("amrit.exe")}" %*\r\n',
-                        encoding="ascii")
-        for old in ("akshaya.cmd", "buddy.cmd"):   # shims from older names
-            (shim.parent / old).unlink(missing_ok=True)
-        _fix_user_path(str(shim.parent))
+        bin_dir = config.home() / "bin"
+        _write_shims(bin_dir)
+        for old in {"akshaya", "buddy"} - {COMMAND}:   # shims from older names
+            (bin_dir / f"{old}.cmd").unlink(missing_ok=True)
+        _fix_user_path(str(bin_dir))
     console.print(f"[green]✔[/] Data folder: {config.home()}")
     console.print(f"[green]✔[/] Settings:    {config.config_path()}")
     try:
@@ -397,9 +414,9 @@ def init_cmd() -> int:
         console.print("[green]✔[/] Phone alerts: ntfy topic set")
     else:
         console.print("[yellow]![/] Phone alerts off. Set ntfy_topic in config.toml, then "
-                      "[bold]amrit notify test[/]")
-    console.print("\nNext: [bold]amrit daemon start[/], then [bold]amrit chat[/] and, in a second "
-                  "terminal, [bold]amrit watch[/]")
+                      "[bold]akshaya notify test[/]")
+    console.print("\nNext: [bold]akshaya daemon start[/], then [bold]akshaya chat[/] and, in a second "
+                  "terminal, [bold]akshaya watch[/]")
     return 0
 
 
@@ -421,9 +438,9 @@ def hook_setup() -> int:
     # plain print: rich would wrap long lines and break the JSON
     print(agent_bridge.settings_snippet())
     print(f'\nMerge this "hooks" block into {Path.home() / ".claude" / "settings.json"} '
-          f"yourself, or run `amrit hook install` (a Yes/No card does it).")
+          f"yourself, or run `akshaya hook install` (a Yes/No card does it).")
     if os.name == "nt" and not shim.exists():
-        console.print("[yellow]![/] That shim doesn't exist yet. Run: [bold]amrit init[/]")
+        console.print("[yellow]![/] That shim doesn't exist yet. Run: [bold]akshaya init[/]")
     return 0
 
 
@@ -441,9 +458,9 @@ def hook_install() -> int:
         print("On Yes:")
         for line in msg["plan"]:
             print(f"  - {line}")
-        print(f"Answer: amrit inbox yes {msg['card']}")
+        print(f"Answer: akshaya inbox yes {msg['card']}")
         if os.name == "nt" and not (config.home() / "bin" / "amrit.cmd").exists():
-            console.print("[yellow]![/] The hook's shim doesn't exist yet. Run: [bold]amrit init[/]")
+            console.print("[yellow]![/] The hook's shim doesn't exist yet. Run: [bold]akshaya init[/]")
     return 0
 
 
@@ -460,7 +477,7 @@ def phone_app_cmd() -> int:
         if "Tailscale" in why:
             console.print("Install Tailscale from https://tailscale.com/download on this laptop "
                           "and on your phone,\nsign in on both with the same account, then run: "
-                          "amrit phone app", highlight=False)
+                          "akshaya phone app", highlight=False)
         return 1
     import segno
 
@@ -475,7 +492,7 @@ def phone_app_cmd() -> int:
 def phone_devices_cmd(action: str, device_id: str | None) -> int:
     """List or remove paired phones; works on the file when the daemon is down."""
     if action == "revoke" and not device_id:
-        err.print("Which one? amrit phone revoke <id> (see amrit phone devices)", markup=False)
+        err.print("Which one? akshaya phone revoke <id> (see akshaya phone devices)", markup=False)
         return 1
     try:
         if action == "revoke":
@@ -499,7 +516,7 @@ def phone_devices_cmd(action: str, device_id: str | None) -> int:
         console.print(f"Removed {device_id}.", highlight=False, markup=False)
         return 0
     if not msg["devices"]:
-        console.print("No phone app paired yet: amrit phone app", highlight=False)
+        console.print("No phone app paired yet: akshaya phone app", highlight=False)
     for d in msg["devices"]:
         console.print(f"{d['id']}  {d['device']}  paired {d['paired']}  "
                       f"last seen {d['last_seen'] or 'never'}", highlight=False, markup=False)
@@ -525,8 +542,8 @@ def phone_cmd(action: str, device_id: str | None = None) -> int:
         return 0
     console.print(f"Phone chat paired: {'yes' if msg['paired'] else 'no'}")
     if not msg["running"]:
-        console.print("[dim]Bot not running: amrit keys add telegram main, then "
-                      "amrit daemon restart.[/]", highlight=False)
+        console.print("[dim]Bot not running: akshaya keys add telegram main, then "
+                      "akshaya daemon restart.[/]", highlight=False)
     elif msg["privacy"]:
         console.print("[dim]Paused: local-only mode is on.[/]")
     return 0
@@ -543,10 +560,10 @@ def deck_cmd(action: str) -> int:
         return 1
     if config.deck_screen_view():
         console.print("[yellow]Screen view on[/]: a paired phone can see this laptop's screen. "
-                      "Turn it off with: amrit deck screen off", highlight=False)
+                      "Turn it off with: akshaya deck screen off", highlight=False)
     else:
         console.print("Screen view off: phones cannot see this screen. Allow it with: "
-                      "amrit deck screen on", highlight=False)
+                      "akshaya deck screen on", highlight=False)
     return 0
 
 
@@ -581,12 +598,12 @@ def keys_add(provider: str, label: str | None, note: str) -> int:
     ks.add(provider, label, secret, note)
     ks.close()
     console.print(f"[green]✔ Saved to Windows Credential Manager as amrit-agent / {provider}:{label}[/]")
-    console.print(f"  Check it: [bold]amrit keys test {provider} {label}[/]")
+    console.print(f"  Check it: [bold]akshaya keys test {provider} {label}[/]")
     return 0
 
 
-KEY_TEMPLATE = """# Amrit one-time key import. Fill in values, then run:  amrit keys import
-# Amrit moves every key into Windows Credential Manager and DELETES this file.
+KEY_TEMPLATE = """# Akshaya one-time key import. Fill in values, then run:  akshaya keys import
+# Akshaya moves every key into Windows Credential Manager and DELETES this file.
 # Label = left side (any name), key = right side in quotes. Leave unused lines empty.
 
 [groq]
@@ -630,7 +647,7 @@ def keys_import(path: str | None) -> int:
         config.ensure_home()
         f.write_text(KEY_TEMPLATE, encoding="utf-8")
         console.print(f"Created [bold]{f}[/]. Fill in your keys, save, then run "
-                      "[bold]amrit keys import[/] again.")
+                      "[bold]akshaya keys import[/] again.")
         return 0
     try:
         data = tomllib.loads(f.read_text(encoding="utf-8-sig"))
@@ -680,7 +697,7 @@ def keys_import(path: str | None) -> int:
     if skipped:
         console.print(f"[yellow]Skipped unknown sections:[/] {', '.join(skipped)}")
     if not f.exists():
-        console.print(f"[green]✔ Deleted {f}[/]. Now run: [bold]amrit keys test[/]")
+        console.print(f"[green]✔ Deleted {f}[/]. Now run: [bold]akshaya keys test[/]")
     console.print("[dim]If your editor keeps backups or unsaved tabs (Notepad, VS Code), "
                   "close that tab without saving.[/]")
     return 0
@@ -705,7 +722,7 @@ def keys_list() -> int:
         else:
             status = "[green]ok[/]"
         table.add_row(k.provider, k.label, status, f"{used.get((k.provider, k.label), 0):,}", k.note)
-    console.print(table if ks.list() else "[dim]No keys yet. Add one: amrit keys add groq[/]")
+    console.print(table if ks.list() else "[dim]No keys yet. Add one: akshaya keys add groq[/]")
     ks.close()
     log.close()
     return 0
@@ -760,7 +777,7 @@ def start_cmd(no_robot: bool, qt: bool = False, tray: bool = False) -> int:
     if local_on:
         console.print(f"Ollama: {ollama_ctl.start()}")
     else:
-        console.print("Ollama: not started (local model is off; amrit local on)")
+        console.print("Ollama: not started (local model is off; akshaya local on)")
     if no_robot:
         return 0
     if not qt:
@@ -804,7 +821,7 @@ def local_cmd(action: str) -> int:
                       "Ollama started; it frees its RAM after 2 minutes idle.")
     else:
         console.print("[yellow]Local model off[/]: Ollama quit, no RAM used. Chat uses the cloud; mail, "
-                      "file and private questions are refused until: amrit local on")
+                      "file and private questions are refused until: akshaya local on")
     return 0
 
 
@@ -847,7 +864,7 @@ def memory_cmd(action: str, args: list[str]) -> int:
         elif action in ("remove", "forget_summary"):
             params.update(id=int(args[0]))
     except (IndexError, ValueError):
-        err.print("[red]Usage:[/] amrit memory add <kind> <text> | edit <id> <text> | "
+        err.print("[red]Usage:[/] akshaya memory add <kind> <text> | edit <id> <text> | "
                   "remove <id> | forget-summary <id>")
         return 1
     msg = _call("memory", params)
@@ -855,8 +872,8 @@ def memory_cmd(action: str, args: list[str]) -> int:
         return 1
     if not msg["facts"]:
         console.print("[dim]No facts yet. Add some, e.g.:[/]")
-        console.print('  amrit memory add goal "Win a hackathon before March"')
-        console.print('  amrit memory add skill "Python, React, Flask"')
+        console.print('  akshaya memory add goal "Win a hackathon before March"')
+        console.print('  akshaya memory add skill "Python, React, Flask"')
         console.print(f"[dim]  kinds: {', '.join(msg['kinds'])}[/]")
     else:
         table = Table(title=f"What {bot_name()} knows about you")
@@ -869,9 +886,9 @@ def memory_cmd(action: str, args: list[str]) -> int:
                           "learned" if f.get("source") == "auto" else f.get("source", "you"))
         console.print(table)
         if any(f.get("source") == "auto" for f in msg["facts"]):
-            console.print("[dim]'learned' = picked up from your chats. Wrong? amrit memory remove <id>[/]")
+            console.print("[dim]'learned' = picked up from your chats. Wrong? akshaya memory remove <id>[/]")
     if msg["summaries"] and action in ("list", "forget_summary"):
-        console.print("\n[bold]Recent chat notes[/] [dim](amrit memory forget-summary <id>)[/]")
+        console.print("\n[bold]Recent chat notes[/] [dim](akshaya memory forget-summary <id>)[/]")
         from datetime import datetime as _dt
         for s in msg["summaries"][-10:]:
             console.print(f"  [dim]#{s['id']} {_dt.fromtimestamp(s['t']):%d %b %H:%M}[/]  {s['text']}")
@@ -924,7 +941,7 @@ def projects_cmd(scan: bool, name: str | None) -> int:
                       _age(p["last_commit_t"]), p["last_commit_msg"][:40],
                       f"[yellow]{p['dirty']}[/]" if p["dirty"] else "0", str(p["todos"]))
     console.print(table)
-    console.print("[dim]Details: amrit projects show <name>   Re-scan: amrit projects --scan[/]")
+    console.print("[dim]Details: akshaya projects show <name>   Re-scan: akshaya projects --scan[/]")
     return 0
 
 
@@ -962,13 +979,13 @@ def files_cmd(action: str, query: list[str], full: bool) -> int:
             return 1
     q = " ".join(query)
     if not q:
-        err.print('[red]Usage:[/] amrit files search "where is the auth code"')
+        err.print('[red]Usage:[/] akshaya files search "where is the auth code"')
         return 1
     msg = _call("files_search", {"query": q, "k": 8})
     if msg is None:
         return 1
     if not msg["hits"]:
-        console.print("[dim]No matches. Index first: amrit files index[/]")
+        console.print("[dim]No matches. Index first: akshaya files index[/]")
     for h in msg["hits"]:
         console.print(f"[bold]{h['path']}[/]  [dim]score {h['score']}[/]")
         snippet = " ".join(h["text"].split())[:200]
@@ -979,8 +996,8 @@ def files_cmd(action: str, query: list[str], full: bool) -> int:
 # ---- entry ----------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="amrit", description=f"{bot_name()}, your personal AI agent.")
-    p.add_argument("--version", action="version", version=f"amrit {__version__}  (built by Amrit, github.com/AmritVenkat)")
+    p = argparse.ArgumentParser(prog=COMMAND, description=f"{bot_name()}, your personal AI agent.")
+    p.add_argument("--version", action="version", version=f"{COMMAND} {__version__}  (built by Amrit, github.com/AmritVenkat)")
     sub = p.add_subparsers(dest="cmd")
 
     sub.add_parser("init", help="set up ~/.amrit and check Ollama")

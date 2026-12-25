@@ -1,5 +1,5 @@
-//! Amrit desktop app (Tauri). Lives in the tray with the floating robot (robot.html, a small
-//! transparent always-on-top window). The Amrit window runs the same page as the Qt app and is
+//! Akshaya desktop app (Tauri). Lives in the tray with the floating robot (robot.html, a small
+//! transparent always-on-top window). The Akshaya window runs the same page as the Qt app and is
 //! destroyed when closed, so it uses no RAM until opened again.
 //! `--hidden` starts in the tray only, `--panel` also opens the window. A second launch opens it.
 //! The page reaches the daemon only through `request`, which checks ALLOWED (same list as
@@ -41,7 +41,7 @@ const RUNNABLE: &[&str] = &[
     "scr", "pif", "hta", "cpl", "reg", "jar",
 ];
 const BACKLOG_MAX: usize = 300;
-/// Tabs the robot menu may open in the Amrit window.
+/// Tabs the robot menu may open in the Akshaya window.
 const TABS: &[&str] = &["core", "chat", "inbox", "today", "skills", "profile", "vault", "activity", "access"];
 /// The robot box in logical pixels (same as the Qt robot).
 const ROBOT: f64 = 140.0;
@@ -252,12 +252,12 @@ fn open_panel_tab(app: &AppHandle, tab: Option<&'static str>) -> tauri::Result<(
                 let _ = w.eval(show_tab_js(t));
             }
         })
-        .title("Amrit")
+        .title("Akshaya")
         .additional_browser_args(BROWSER_ARGS)
         .inner_size(1180.0, 760.0)
         .min_inner_size(900.0, 600.0)
         .theme(Some(Theme::Dark))
-        .initialization_script("window.__BOT = 'Amrit';")
+        .initialization_script("window.__BOT = 'Akshaya';")
         .on_navigation(move |url| {
             // only the app's own pages load here; web links open in your normal browser
             let local = url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost");
@@ -310,7 +310,7 @@ fn show_robot(app: &AppHandle) {
     robot::show(app, robot_start_pos(app));
 }
 
-/// The Amrit window at one of its tabs (from the page or the robot menu).
+/// The Akshaya window at one of its tabs (from the page or the robot menu).
 #[tauri::command]
 fn open_tab(app: AppHandle, tab: String) {
     if let Some(t) = TABS.iter().find(|t| **t == tab) {
@@ -337,7 +337,7 @@ fn open_note(app: &AppHandle) -> tauri::Result<()> {
         return w.set_focus();
     }
     WebviewWindowBuilder::new(app, "note", WebviewUrl::App("note.html".into()))
-        .title("Amrit: quick note")
+        .title("Akshaya: quick note")
         .inner_size(460.0, 64.0)
         .resizable(false)
         .maximizable(false)
@@ -369,12 +369,12 @@ fn quick_note(app: AppHandle, text: String) {
 }
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open Amrit", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open Akshaya", true, None::<&str>)?;
     let robot = MenuItem::with_id(app, "robot", "Show robot", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit the Amrit app", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit the Akshaya app", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &robot, &quit])?;
     let mut b = TrayIconBuilder::with_id("main")
-        .tooltip("Amrit: built by Amrit")
+        .tooltip("Akshaya: built by Amrit")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id.as_ref() {
@@ -425,7 +425,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while starting Amrit")
+        .expect("error while starting Akshaya")
         .run(|_app, ev| {
             // closing the window keeps the app in the tray; only "Quit" (exit code set) ends it
             if let RunEvent::ExitRequested { api, code, .. } = ev {

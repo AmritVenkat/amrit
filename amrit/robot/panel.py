@@ -1,4 +1,4 @@
-"""Amrit's app window (the black HUD): Core, Chat, Activity, Inbox, Forecast, Profile, Vault
+"""Akshaya's app window (the black HUD): Core, Chat, Activity, Inbox, Forecast, Profile, Vault
 and Access, so nothing needs the terminal.
 
 The page (amrit/robot/ui/) is local HTML. It talks to Python through QWebChannel; Python

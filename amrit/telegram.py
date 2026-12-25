@@ -1,7 +1,7 @@
-"""Phone chat: talk to Amrit through your own Telegram bot.
+"""Phone chat: talk to Akshaya through your own Telegram bot.
 
 Rules:
-  * Only the paired chat may talk to Amrit. Pairing needs a one-time code from `amrit phone pair`.
+  * Only the paired chat may talk to Akshaya. Pairing needs a one-time code from `akshaya phone pair`.
   * A reply that used your files or other private data is never sent: you get a notice instead.
   * Nothing is sent or polled in local-only mode.
   * The bot token is part of every Bot API URL, so errors are rebuilt without the URL.
@@ -42,7 +42,7 @@ HELP = """Just type to chat.
 /today  today's morning drop
 /focus [minutes]  start a focus timer (default 25)
 /stop  stop the timer
-/status  is Amrit online
+/status  is Akshaya online
 /recipes  your saved recipes
 /run <name>  run a recipe
 /jobs  your recurring jobs
@@ -66,7 +66,7 @@ logging.getLogger("httpx").addFilter(_Redact())
 
 
 class Bot:
-    """The few Bot API calls Amrit needs."""
+    """The few Bot API calls Akshaya needs."""
 
     def __init__(self, token: str, client: httpx.AsyncClient | None = None, blocked=lambda: False):
         add_secret(token)
@@ -208,7 +208,7 @@ class PhoneChat:
         if self._tries >= MAX_TRIES:
             self._code = None
             self.d.log.emit("system", "phone pairing cancelled: too many wrong codes", ok=False)
-            await self.say("Too many wrong codes. Run: amrit phone pair", chat)
+            await self.say("Too many wrong codes. Run: akshaya phone pair", chat)
         else:
             await self.say("Wrong code.", chat)
         return True

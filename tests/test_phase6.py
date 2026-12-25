@@ -93,7 +93,7 @@ def test_doctor_never_raises_and_reports_daemon_down():
     config.ensure_home()
     rows = doctor.checks()
     areas = {r[1]: r for r in rows}
-    assert areas["daemon"][0] == doctor.BAD and "amrit daemon start" in areas["daemon"][3]
+    assert areas["daemon"][0] == doctor.BAD and "akshaya daemon start" in areas["daemon"][3]
     assert "config" in areas and "storage" in areas
 
 

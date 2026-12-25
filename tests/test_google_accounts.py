@@ -239,7 +239,7 @@ def test_signin_reminder_day_six_and_when_signed_out(monkeypatch):
             return True
         d._notify = notify
         assert await d._google_signin_reminders(now) == ["old"]      # day 2: quiet, no check
-        assert checked == ["old"] and "amrit google login --account old" in sent[0]
+        assert checked == ["old"] and "akshaya google login --account old" in sent[0]
         assert "signed out" in sent[0]
         assert await d._google_signin_reminders(now + 60) == []      # once a day
         rows[0]["since"] = now - 6 * 86400                            # hack reaches day 6

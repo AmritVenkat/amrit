@@ -1,10 +1,10 @@
-"""The event log: every step Amrit takes becomes one event.
+"""The event log: every step Akshaya takes becomes one event.
 
 Each event is written twice:
-  * SQLite `events` table, for querying (amrit log --since today --type model_call)
+  * SQLite `events` table, for querying (akshaya log --since today --type model_call)
   * a daily JSONL file in ~/.amrit/logs/YYYY-MM-DD.jsonl, for reading and grepping
 
-Everything is redacted before it is written. Live subscribers (amrit watch) get
+Everything is redacted before it is written. Live subscribers (akshaya watch) get
 each event as it happens.
 """
 
@@ -128,7 +128,7 @@ class EventLog:
             try:
                 q.put_nowait(event)
             except asyncio.QueueFull:
-                pass  # a slow watcher must never block Amrit
+                pass  # a slow watcher must never block Akshaya
         return event
 
     # ---- live feed -----------------------------------------------------

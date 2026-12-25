@@ -53,7 +53,7 @@ def test_link_keeps_pending_tasks_alive():
 
 def test_humanize_failed_step_says_what_broke():
     ev = {"type": "tool_result", "ok": False,
-          "summary": "calendar.upcoming failed: Google isn't connected. Run: amrit google login"}
+          "summary": "calendar.upcoming failed: Google isn't connected. Run: akshaya google login"}
     assert humanize(ev) == "Reading your calendar didn't work: Google isn't connected"
 
 

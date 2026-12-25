@@ -1,4 +1,4 @@
-"""CLI views for connectors: amrit github | leetcode | google | mail | calendar | tasks | brief."""
+"""CLI views for connectors: akshaya github | leetcode | google | mail | calendar | tasks | brief."""
 
 from __future__ import annotations
 
@@ -137,7 +137,7 @@ def google_cmd(action: str, account: str | None = None) -> int:
         gg.remember_main_email()
         found = gg.accounts()
         if not found:
-            console.print("[yellow]![/] Not signed in. Run: [bold]amrit google login[/]")
+            console.print("[yellow]![/] Not signed in. Run: [bold]akshaya google login[/]")
             return 1
         for a in found:
             scope = "Gmail, Calendar, Tasks" if a["label"] == gg.MAIN else "mail only, read-only"
@@ -157,7 +157,7 @@ def google_cmd(action: str, account: str | None = None) -> int:
         console.print(f"[yellow]![/] OAuth client file missing: {gg.client_file()}")
         return 1
     if not gg.is_connected():
-        console.print("[yellow]![/] Not signed in. Run: [bold]amrit google login[/]")
+        console.print("[yellow]![/] Not signed in. Run: [bold]akshaya google login[/]")
         return 1
     try:
         with console.status("Checking Google…"):
@@ -217,7 +217,7 @@ def health_cmd(action: str, days: int, force: bool) -> int:
         console.print("Google Health disconnected. Also remove access at myaccount.google.com/permissions.")
         return 0
     if not hl.is_connected():
-        console.print("[yellow]![/] Fitness isn't connected. Run: [bold]amrit health login[/]")
+        console.print("[yellow]![/] Fitness isn't connected. Run: [bold]akshaya health login[/]")
         return 1
     s = _call("health", {"days": days, "force": force}, "Reading Google Health…")
     if s is None:
@@ -368,7 +368,7 @@ def _decide(cid: int, yes: bool, dry: bool = False) -> int:
 def inbox_cmd(action: str | None, cid: int | None, dry: bool, show_all: bool) -> int:
     if action in ("yes", "no"):
         if cid is None:
-            err.print("[red]Usage:[/] amrit inbox yes <id>")
+            err.print("[red]Usage:[/] akshaya inbox yes <id>")
             return 1
         return _decide(cid, action == "yes", dry)
     res = _rpc("inbox", {"status": "all" if show_all else "pending", "limit": 30})
@@ -430,7 +430,7 @@ def scout_cmd(dry: bool) -> int:
                 if dry:
                     console.print("[dim]Dry run: no cards made.[/]")
                 elif r["cards"]:
-                    console.print(f"\n[green]📬 {len(r['cards'])} new cards.[/] Review: [bold]amrit inbox[/]")
+                    console.print(f"\n[green]📬 {len(r['cards'])} new cards.[/] Review: [bold]akshaya inbox[/]")
                 else:
                     console.print("[dim]No new cards this time.[/]")
                 return 0

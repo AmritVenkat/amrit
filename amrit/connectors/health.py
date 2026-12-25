@@ -2,7 +2,7 @@
 resting heart rate. Read-only.
 
   * Uses the same OAuth client file as Gmail (~/.amrit/credentials.json) but its OWN
-    sign-in, with only the three read-only health scopes. `amrit health login`.
+    sign-in, with only the three read-only health scopes. `akshaya health login`.
     The refresh token goes into the OS keyring under "google-health:oauth".
   * One-time setup in Google Cloud: enable "Google Health API", add the three scopes on
     the consent screen, keep yourself as a test user. Then sign in once to the Google
@@ -78,7 +78,7 @@ def credentials():
 
     raw = gg.read_secret(KEYRING_USER)
     if not raw:
-        raise NeedsLogin("Fitness isn't connected. Run: amrit health login")
+        raise NeedsLogin("Fitness isn't connected. Run: akshaya health login")
     f = gg.client_file()
     if not f.exists():
         raise NeedsLogin(f"OAuth client file missing: {f}")
@@ -93,7 +93,7 @@ def credentials():
         creds.refresh(Request())
     except RefreshError as e:
         raise NeedsLogin("Google Health sign-in expired (Testing apps last 7 days). "
-                         "Run: amrit health login") from e
+                         "Run: akshaya health login") from e
     return creds
 
 
@@ -109,7 +109,7 @@ def _check(r) -> dict:
     if r.status_code == 403 and "SERVICE_DISABLED" in r.text:
         raise NotSetUp("Turn on \"Google Health API\" in Google Cloud for your OAuth project.")
     if r.status_code in (401, 403):
-        raise NeedsLogin("Google Health refused access. Run: amrit health login")
+        raise NeedsLogin("Google Health refused access. Run: akshaya health login")
     if r.status_code >= 400:
         raise HealthError(f"Google Health error {r.status_code}")
     return r.json()

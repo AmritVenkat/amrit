@@ -1,7 +1,7 @@
-"""Actions on Amrit itself, asked for in chat: "turn on focus mode", "pause job 2", "approve
+"""Actions on Akshaya itself, asked for in chat: "turn on focus mode", "pause job 2", "approve
 card 30", "next track".
 
-Only Amrit's own controls are here, so nothing needs a card: answering a card is the user's
+Only Akshaya's own controls are here, so nothing needs a card: answering a card is the user's
 own Yes, and it goes through the daemon's normal decide path. A rule check picks out
 action-like messages, one quick-model call turns such a message into one action from a fixed
 list, and plain code checks it against what the user really typed before anything runs.
@@ -41,7 +41,7 @@ to do ONE of these actions now. Return ONLY JSON: {{"action": str, "args": {{...
 - "none": {{}} for questions, explanations, reminders, tasks, calendar and everything else
 Saved recipes: {recipes}"""
 
-_POLITE = r"^\W*(?:(?:hey|hi|ok(?:ay)?|amrit|please|pls|now|can you|could you|will you)\W+)*"
+_POLITE = r"^\W*(?:(?:hey|hi|ok(?:ay)?|akshaya|askhaya|amrit|please|pls|now|can you|could you|will you)\W+)*"
 ACTION_LIKE = re.compile(
     r"\b(turn|switch)\b.{0,40}\b(on|off|up|down)\b"
     r"|\b(start|stop|end|cancel|set|enable|disable|begin)\b.{0,40}\b(focus|timer|pomodoro|local)"
@@ -273,7 +273,7 @@ def _number(query: str, text: str, noun: str) -> int | None:
 # ---- doing it --------------------------------------------------------------
 
 def _res(ok: bool, text: str, **more) -> dict:
-    """`text` is Amrit's own words. `data` holds names that may come from the web or mail."""
+    """`text` is Akshaya's own words. `data` holds names that may come from the web or mail."""
     return {"ok": ok, "text": text, **more}
 
 
@@ -298,7 +298,7 @@ async def execute(daemon, action: str, args: dict, by: str) -> dict:
     if by == "voice" and action == "card_answer":
         # a misheard number could approve the wrong card (and a Yes can create real events)
         return _res(False, "I won't answer cards from voice, in case I misheard. Say Yes or No "
-                           "in the Inbox tab, with amrit inbox, or on your phone.")
+                           "in the Inbox tab, with akshaya inbox, or on your phone.")
     if action.startswith("skill_"):
         return _skill(daemon, action, args, by)
     if action == "timer_start":

@@ -1,6 +1,6 @@
-"""Start and quit the Ollama app so `amrit start` / `amrit stop` handle it with the bot.
+"""Start and quit the Ollama app so `akshaya start` / `akshaya stop` handle it with the bot.
 
-Ollama is only started while the local model is on (`amrit local on`); with it off,
+Ollama is only started while the local model is on (`akshaya local on`); with it off,
 Ollama would just sit in RAM doing nothing.
 """
 
