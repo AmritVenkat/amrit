@@ -133,6 +133,13 @@ def test_prompt_asks_for_the_answer_first():
     assert "Put the answer in the first sentence" in SYSTEM_PROMPT
 
 
+def test_bracket_citations_become_links():
+    from amrit.agent import _cite_links
+
+    assert _cite_links("It is 3.14【https://www.x.dev/a?b=1】.") == "It is 3.14 ([x.dev](https://www.x.dev/a?b=1))."
+    assert _cite_links("plain 【1】") == "plain 【1】"
+
+
 # ---- the markdown the window and the phone draw ------------------------------------------
 
 DESKTOP = ROOT / "amrit/robot/ui/md.js"

@@ -478,6 +478,7 @@ class Agent:
                 f"- {h['title']}: {h['url']}" for h in web_hits[:8])]
             await send({"type": "chunk", "text": answer[0]})
 
+        answer = [_cite_links("".join(answer))]
         st, key_label = info["stats"], info["key"]
         if task == "private":
             self._mark_private("".join(answer))
@@ -964,6 +965,11 @@ def inbox_text(cards: list[dict], limit: int = 25) -> str:
         lines.append(f"... and {len(cards) - limit} more. Open them with: amrit inbox")
     lines.append("The user answers cards in the Inbox tab, with `amrit inbox`, or from the phone.")
     return "\n".join(lines)
+
+
+def _cite_links(text: str) -> str:
+    """Some models cite as 【https://site/page】, which no renderer links properly."""
+    return re.sub(r"\s*【\s*(https?://(?:www\.)?([^\s/】]+)[^\s】]*)\s*】", r" ([\2](\1))", text)
 
 
 def _h(text: str) -> str:
