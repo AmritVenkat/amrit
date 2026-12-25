@@ -9,6 +9,7 @@ function inline(s) {
   const hold = (html) => `\u0001${held.push(html) - 1}\u0001`;
   s = s.replace(/`([^`\n]+)`/g, (_, c) => hold(`<code>${c}</code>`));
   s = s.replace(/\[([^\]\n\u0001]+)\]\((https?:\/\/[^\s)\u0001]+)\)/g, (_, t, u) => hold(`<a href="${u}">${t}</a>`));
+  s = s.replace(/&lt;(https?:\/\/(?:(?!&gt;)[^\s\u0001])+)&gt;/g, (_, u) => hold(`<a href="${u}">${u}</a>`));
   s = s.replace(/https?:\/\/(?:(?!&quot;|&lt;|&gt;|&#39;)[^\s\u0001])+/g, (u) => {
     const tail = (u.match(/[.,;:!?)\]*]+$/) || [""])[0];
     const url = u.slice(0, u.length - tail.length);

@@ -33,7 +33,7 @@ function applyBot(name) {
 try { applyBot(window.__BOT || localStorage.getItem("botName")); } catch (e) { applyBot(window.__BOT || ""); }
 window.applyBot = applyBot;
 // Amrit app window. Everything from the daemon (mail, web pages, repo text) is untrusted:
-// it is put on the page with textContent, or through md(), which escapes before formatting.
+// it is put on the page with textContent, or through md() (md.js), which escapes before formatting.
 
 let bridge = null;
 let rid = 0;
@@ -64,50 +64,6 @@ function call(method, params, onMsg) {
   bridge.request(id, method, JSON.stringify(params || {}));
 }
 const once = (method, params) => new Promise((res) => call(method, params, res));
-
-// ---- tiny, safe markdown ---------------------------------------------------------
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
-function inline(s) {
-  return s
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
-    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<i class=\"em\">$2</i>")
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a data-url="$2">$1</a>')
-    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a data-url="$2">$2</a>');
-}
-function md(text) {
-  const parts = esc(text).split("```");
-  let out = "";
-  parts.forEach((part, i) => {
-    if (i % 2) { out += "<pre><code>" + part.replace(/^[a-z]*\n/, "") + "</code></pre>"; return; }
-    let list = null;
-    const close = () => { if (list) { out += `</${list}>`; list = null; } };
-    let para = [];
-    const flush = () => { if (para.length) { out += "<p>" + inline(para.join("<br>")) + "</p>"; para = []; } };
-    for (const line of part.split("\n")) {
-      const h = line.match(/^(#{1,4})\s+(.*)/);
-      const ul = line.match(/^\s*[-*•]\s+(.*)/);
-      const ol = line.match(/^\s*(\d+)[.)]\s+(.*)/);
-      if (h) { flush(); close(); out += `<h${h[1].length > 2 ? 4 : 3}>${inline(h[2])}</h${h[1].length > 2 ? 4 : 3}>`; }
-      else if (ul || ol) {
-        flush();
-        const kind = ul ? "ul" : "ol";
-        if (list !== kind) {
-          close();
-          // models often split one numbered list with bullets: keep the numbering going
-          out += ol && ol[1] !== "1" ? `<ol start="${ol[1]}">` : `<${kind}>`;
-          list = kind;
-        }
-        out += "<li>" + inline(ul ? ul[1] : ol[2]) + "</li>";
-      } else if (!line.trim()) { flush(); close(); }
-      else { close(); para.push(line); }
-    }
-    flush(); close();
-  });
-  return out;
-}
 
 // ---- time helpers ----------------------------------------------------------------------
 const clock = (ts) => (ts || "").slice(11, 16);

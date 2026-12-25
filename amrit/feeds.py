@@ -48,11 +48,29 @@ def devpost_end(dates: str) -> str | None:
         return None
 
 
+def _pages(url: str, pages: int) -> list:
+    """The first `pages` pages of a feed, a few at a time. A page that fails is left out;
+    if every page fails, the error is raised."""
+    errors = []
+
+    def one(page):
+        try:
+            return _get(f"{url}&page={page}")
+        except Exception as e:
+            errors.append(e)
+            return None
+
+    with ThreadPoolExecutor(6) as ex:
+        got = [d for d in ex.map(one, range(1, pages + 1)) if d is not None]
+    if errors and not got:
+        raise errors[0]
+    return got
+
+
 def devpost(pages: int = 3) -> list[dict]:
     out = []
-    for page in range(1, pages + 1):
-        d = _get("https://devpost.com/api/hackathons?status[]=upcoming&status[]=open"
-                 f"&order_by=deadline&page={page}")
+    for d in _pages("https://devpost.com/api/hackathons?status[]=upcoming&status[]=open"
+                    "&order_by=deadline", pages):
         for h in d.get("hackathons", []):
             if h.get("invite_only"):
                 continue
@@ -76,9 +94,8 @@ def devpost(pages: int = 3) -> list[dict]:
 
 def unstop(pages: int = 2) -> list[dict]:
     out = []
-    for page in range(1, pages + 1):
-        d = _get("https://unstop.com/api/public/opportunity/search-result?opportunity=hackathons"
-                 f"&per_page=20&oppstatus=open&page={page}")
+    for d in _pages("https://unstop.com/api/public/opportunity/search-result?"
+                    "opportunity=hackathons&per_page=20&oppstatus=open", pages):
         for h in (d.get("data") or {}).get("data", []):
             reg = h.get("regnRequirements") or {}
             end = str(reg.get("end_regn_dt") or h.get("end_date") or "")[:10] or None
@@ -111,15 +128,15 @@ def _num(s: str) -> float:
 
 
 def rank_hackathons(items: list[dict], today: date | None = None,
-                    min_days: int = 3, max_days: int = 75) -> list[dict]:
-    """Open, software-only, deadline in [min_days, max_days], best first.
+                    min_days: int = 3, max_days: int = 75, hardware: bool = False) -> list[dict]:
+    """Open, software-only (unless `hardware`), deadline in [min_days, max_days], best first.
     Score = how many people joined (reputation) + prize + online bonus."""
     today = today or date.today()
     seen, out = set(), []
     for h in items:
         if not h["name"] or not h["url"] or not h["deadline"]:
             continue
-        if HARDWARE.search(h["name"] + " " + h["theme"]):
+        if not hardware and HARDWARE.search(h["name"] + " " + h["theme"]):
             continue
         try:
             left = (date.fromisoformat(h["deadline"]) - today).days

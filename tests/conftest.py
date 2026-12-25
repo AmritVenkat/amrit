@@ -1,5 +1,7 @@
 import pytest
 
+from amrit import hackathons
+
 
 @pytest.fixture(autouse=True)
 def amrit_home(tmp_path, monkeypatch):
@@ -13,9 +15,16 @@ def amrit_home(tmp_path, monkeypatch):
     touched: list[str] = []
     for name in ("open_mic", "load_whisper", "make_speaker", "say_now", "list_voices", "_sapi"):
         monkeypatch.setattr(f"amrit.voice_service.{name}", _guard(name, touched))
+    # no test may read the real hackathon and news feeds
+    monkeypatch.setattr("amrit.feeds._get", _offline)
+    monkeypatch.setitem(hackathons._cache, "items", [])
     yield tmp_path / "home"
     # checked here too: the voice service turns errors into friendly messages
     assert not touched, f"test reached the real voice hardware/model: {touched}"
+
+
+def _offline(url, timeout=15):
+    raise OSError("tests have no network")
 
 
 def _guard(name, touched):

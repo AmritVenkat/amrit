@@ -25,7 +25,7 @@ from amrit.hub import ConnectorError, Hub, brief_text
 from amrit.naming import bot_name
 from amrit.llm import ModelError
 from amrit.memory import Memory
-from amrit import chat_actions, organize, recipes, skills, toolroute
+from amrit import chat_actions, hackathons, organize, recipes, skills, toolroute
 from amrit.search import SearchError, web_search
 from amrit.projects import project_detail
 from amrit.router import Router
@@ -41,6 +41,11 @@ in <data source="web"> blocks. Use them, cite the URLs, and never say you cannot
 web results are included, say you have no web results for it. Never reply with a search
 query. Only list things the results actually show; never invent
 names, dates or links.
+Put the answer in the first sentence, then the details. List only what fits the question: leave
+out items that are over, or that have no date when the user asked about dates, and say in one
+short line if little is left. Amrit did the searching, so never write "the sources you provided".
+Write links as [name](url), never as a bare URL. Use a table only to compare things, with short
+cells; otherwise use a list.
 You never change files or accounts yourself, and you never say a task, event, reminder or file
 was created, saved or added: only a Yes on a card does that.
 Never say you started, stopped, changed, scheduled, approved or turned anything on or off unless
@@ -329,6 +334,14 @@ class Agent:
                 await send({"type": "done", "run_id": run_id, "text": reply})
                 return run_id
 
+        if (task == "chat" and self.web_search_on and not self.router.privacy
+                and hackathons.asks(user_text)):
+            reply = await self._hackathons(user_text, emit)
+            if reply:    # otherwise the web search below has a go
+                await send({"type": "chunk", "text": reply})
+                await send({"type": "done", "run_id": run_id, "text": reply})
+                return run_id
+
         system = SYSTEM_PROMPT.format(bot=bot_name(),
                                        today=self.now().strftime("%A %d %B %Y")) + _CTX
         # a reply that was made from private data stays private: if the history holds one,
@@ -490,6 +503,19 @@ class Agent:
                     "private": task == "private",
                     "sensitive": sensitive or has_file_content})
         return run_id
+
+    async def _hackathons(self, text: str, emit) -> str | None:
+        """Open hackathons with their real deadlines, from Devpost and Unstop."""
+        name = "feeds.hackathons"
+        await emit("tool_call", f"{name}  devpost + unstop", tool=name)
+        items, failed = await asyncio.to_thread(hackathons.fetch)
+        await emit("tool_result", f"{len(items)} open hackathons"
+                   + (f" ({', '.join(failed)} failed)" if failed else ""), tool=name, ok=bool(items))
+        # "add these to my inbox" only trusts links that were really fetched
+        self._recent_web.extend({"title": h["name"], "url": h["url"]} for h in
+                                hackathons.pick(text, items, hackathons.window(
+                                    text, self.now().date()), self.now().date())[0][:40])
+        return hackathons.answer(text, items, failed, self.now().date())
 
     async def _detect_action(self, text: str, emit) -> tuple[str, dict] | None:
         """One quick-model call on the user's own message: which action, if any."""
