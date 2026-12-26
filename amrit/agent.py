@@ -25,7 +25,7 @@ from amrit.hub import ConnectorError, Hub, brief_text
 from amrit.naming import bot_name
 from amrit.llm import ModelError
 from amrit.memory import Memory
-from amrit import chat_actions, hackathons, organize, recipes, skills, toolroute
+from amrit import chat_actions, hackathons, organize, recipes, skills, tasks, toolroute
 from amrit.search import SearchError, web_search
 from amrit.projects import project_detail
 from amrit.router import Router
@@ -53,8 +53,10 @@ an <action_result> block says it happened; without one, say it was not done. If 
 was made, tell them to start the message with "create a task" or "remind me to".
 Changes go through Yes/No cards: the user can
 say "organize my Downloads" (sorts loose files into folders, with a preview), "undo the last
-organize", "remind me to ..." or "add ... to my calendar". Other changes to files or
-accounts are not built yet.
+organize", "remind me to ..." or "add ... to my calendar". They can also ask, in one sentence, to
+open apps, copy a file, send a file or message to a person on WhatsApp or Gmail, play a song on
+Spotify, or give Claude a prompt. Never say any of that was done unless a result says so; ask them
+to say it again starting with "open", "send", "play" or "ask claude".
 When the user asks about you ({bot}): your features, settings, recipes, jobs, phone, modes or
 accounts, answer only from the <data source="akshaya"> block; never guess about your own state.
 Speak as yourself ("I can ...", "you have 2 recipes"); never mention the block or where the
@@ -79,6 +81,12 @@ ABOUT_BOT = """What Akshaya can do (and how):
   <name> recipe", "schedule <recipe> every weekday at 8am", pause, resume or delete a job, "approve
   card 12" / "say no to <title>" (that is your Yes/No), play/pause, next or previous track, volume,
   mute and lock the laptop. Sleep and screen off are not available from chat.
+- Tasks across apps, several steps in one sentence: "open file explorer, copy my OS notes and
+  send them to Manohar on WhatsApp" (or Gmail), "play Believer on Spotify", "give Claude this
+  prompt: ...", "open notepad and type ...", "open youtube and search lofi", "copy the file to my
+  desktop". Akshaya asks when two files or people match. Sending, typing, pressing buttons and
+  giving Claude a prompt wait for a Yes; the laptop must be unlocked for WhatsApp and Claude.
+  "save contact Manohar +91 ..." (or `akshaya contacts`) keeps numbers and addresses.
 - Recipes: after a question that used 2+ tools Akshaya offers to save it; then
   `akshaya recipe list|run <name>|add "<request>"|rm <name>`, phone /recipes and /run <name>.
 - Recurring jobs: `akshaya job add "weekdays 08:00" --recipe <name>` (also "mon,wed,fri 18:00",
@@ -102,7 +110,7 @@ ABOUT_BOT = """What Akshaya can do (and how):
 - Memory: "remember that ..." keeps a fact; Akshaya also learns lasting facts from chat.
 - Voice: hold the talk key on the desktop robot, speak, release; speech to text runs on this
   laptop and the answer is read out by the Windows voice (`akshaya voice test`, [voice] settings).
-- Not built yet: sending email, editing files other than organize."""
+- Not built yet: editing or deleting files, buying things."""
 
 # "is claude code done?": answered from the hook tracker itself, never by a model
 _CLAUDE = r"claude(?: code)?"
@@ -248,6 +256,7 @@ class Agent:
         self.about = None             # set by the daemon: Akshaya's live state as text
         self.claude_status = None     # set by the daemon: what Claude Code is doing, as text
         self.act = None               # set by the daemon: runs an action on Akshaya itself
+        self.tasks = None             # set by the daemon: multi-step tasks across apps
         self.now = datetime.now       # tests fix the date
         from collections import deque
         self._recent_web: deque = deque(maxlen=120)   # real search results, to check links
@@ -301,6 +310,19 @@ class Agent:
             await send({"type": "chunk", "text": reply})
             await send({"type": "done", "run_id": run_id, "text": reply})
             return run_id
+
+        if (self.tasks is not None and trigger in chat_actions.INTERACTIVE
+                and self.tasks.wants(user_text, trigger)):
+            res = await self.tasks.handle(user_text, trigger,
+                                          lambda t: self._plan_task(t, emit), emit)
+            if res:
+                if res["private"]:
+                    self._mark_private(res["text"])
+                await send({"type": "chunk", "text": res["text"]})
+                await send({"type": "done", "run_id": run_id, "text": res["text"],
+                            "private": res["private"], "sensitive": res["private"],
+                            "action": True})
+                return run_id
 
         if (self.act is not None and trigger in chat_actions.INTERACTIVE
                 and chat_actions.looks_like_action(user_text)):
@@ -518,6 +540,19 @@ class Agent:
                                 hackathons.pick(text, items, hackathons.window(
                                     text, self.now().date()), self.now().date())[0][:40])
         return hackathons.answer(text, items, failed, self.now().date())
+
+    async def _plan_task(self, text: str, emit) -> dict | None:
+        """One quick-model call on the user's own message: the steps they asked for."""
+        import json as _json
+
+        msgs = [{"role": "system", "content": tasks.PROMPT.format()},
+                {"role": "user", "content": text}]
+        try:
+            raw = "".join([p async for p in self.router.stream("quick", msgs, emit)])
+            obj = _json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+        except (ModelError, ValueError):
+            return None
+        return obj if isinstance(obj, dict) else None
 
     async def _detect_action(self, text: str, emit) -> tuple[str, dict] | None:
         """One quick-model call on the user's own message: which action, if any."""

@@ -24,6 +24,16 @@ TOOLS = {
     "claude.hooks": "Connecting Claude Code",
     "claude.sessions": "Checking on Claude Code",
     "mail": "Reading your mail",
+    "task.open_app": "Opening the app",
+    "task.open_folder": "Opening the folder",
+    "task.open_file": "Opening the file",
+    "task.open_site": "Opening the website",
+    "task.copy_file": "Copying the file",
+    "task.send": "Sending it",
+    "task.play": "Starting the music",
+    "task.ask_claude": "Giving Claude your prompt",
+    "task.type": "Typing it in",
+    "task.click": "Pressing the button",
     "skills.stats": "Checking your learning stats",
 }
 

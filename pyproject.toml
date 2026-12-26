@@ -19,12 +19,13 @@ dependencies = [
     "cryptography>=42",
     "segno>=1.6",
     "pillow>=10",
+    "comtypes>=1.4; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 robot = ["PySide6>=6.7"]
-voice = ["faster-whisper>=1.0", "sounddevice>=0.4", "keyboard>=0.13", "comtypes>=1.4"]
+voice = ["faster-whisper>=1.0", "sounddevice>=0.4", "keyboard>=0.13"]
 
 [project.scripts]
 akshaya = "amrit.cli:main"

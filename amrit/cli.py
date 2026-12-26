@@ -196,6 +196,33 @@ async def _render(stream, level: str) -> str | None:
     return None
 
 
+def contacts_cmd(action: str, name: str | None, phone: str | None, email: str | None) -> int:
+    from amrit import contacts
+
+    if action == "list":
+        rows = contacts.list_all()
+        if not rows:
+            console.print('No contacts yet. Add one: akshaya contacts add "Name" --phone "+91 ..."')
+        for r in rows:
+            phone_no = contacts.show_phone(r["phone"]) if r["phone"] else ""
+            console.print(escape("  ".join(x for x in (r["name"], phone_no, r["email"]) if x)))
+        return 0
+    if not name:
+        err.print(f"[red]Usage:[/] akshaya contacts {action} <name>")
+        return 1
+    if action == "rm":
+        gone = contacts.remove(name)
+        console.print(escape(f"Removed {name}." if gone else f"No contact is called {name}."))
+        return 0 if gone else 1
+    try:
+        row = contacts.save(name, phone or "", email or "")
+    except contacts.ContactError as e:
+        err.print(f"[red]{escape(str(e))}[/]")
+        return 1
+    console.print(escape(f"Saved {row['name']}."))
+    return 0
+
+
 def recipe_cmd(action: str, arg: str | None, name: str | None) -> int:
     if action == "list":
         res = _call("recipe_list")
@@ -1071,6 +1098,12 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("chat", help=f"talk to {bot_name()}")
     c.add_argument("-v", "--verbosity", choices=["quiet", "normal", "debug"])
 
+    ct = sub.add_parser("contacts", help="people you send things to on WhatsApp and Gmail")
+    ct.add_argument("action", nargs="?", choices=["list", "add", "rm"], default="list")
+    ct.add_argument("name", nargs="?")
+    ct.add_argument("--phone", help="WhatsApp number with the country code")
+    ct.add_argument("--email")
+
     rc = sub.add_parser("recipe", help="saved requests you can run again by name")
     rc.add_argument("action", nargs="?", choices=["list", "run", "rm", "add"], default="list")
     rc.add_argument("arg", nargs="?", help="recipe name, or the prompt for add")
@@ -1179,6 +1212,8 @@ def main(argv: list[str] | None = None) -> int:
         return {"start": daemon_start, "stop": daemon_stop, "status": daemon_status}[args.action]()
     if args.cmd == "chat":
         return chat(args.verbosity)
+    if args.cmd == "contacts":
+        return contacts_cmd(args.action, args.name, args.phone, args.email)
     if args.cmd == "recipe":
         return recipe_cmd(args.action, args.arg, args.name)
     if args.cmd == "job":

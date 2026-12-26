@@ -21,7 +21,7 @@ from amrit import __version__, chat_actions, config
 from amrit.agent import Agent
 from amrit.events import EventLog
 from amrit.files import FileIndex
-from amrit import actions, agent_bridge, jobs, phone, recipes, skills
+from amrit import actions, agent_bridge, jobs, phone, recipes, skills, tasks
 from amrit.approvals import Approvals
 from amrit.deck import Deck
 from amrit.hub import ConnectorError, Hub, brief_text
@@ -76,6 +76,8 @@ class Daemon:
         self.agent.morning = self.morning
         self.agent.about = self.about_state
         self.agent.act = self.chat_action
+        self.tasks = tasks.Tasks(self)                   # multi-step tasks across apps
+        self.agent.tasks = self.tasks
         self.agent.claude_status = lambda: self.claude.summary()
         self._morning_lock = asyncio.Lock()
         self.timer: dict | None = None
@@ -423,6 +425,9 @@ class Daemon:
             raise ValueError("no such card" if card is None else f"card #{card_id} is {card['status']}")
         if dry_run:
             return {"card": card, "plan": actions.plan(card), "dry_run": True}
+        if yes and card["kind"] == tasks.KIND and self.router.privacy \
+                and tasks.is_outbound(card["payload"]):
+            raise ValueError("local-only mode is on: turn it off, then press Yes")
         card = self.approvals.decide(card_id, yes, by)
         run = self.log.new_run(by if by in ("you", "robot", "voice", "app") else "system",
                                f"card #{card_id} {'yes' if yes else 'no'}")
@@ -437,8 +442,9 @@ class Daemon:
                 recipes.decline(card["payload"]["prompt"])
             return {"card": card, "status": "rejected"}
         try:
+            machine = (self.tasks.m,) if card["kind"] == tasks.KIND else ()
             status, result = await actions.execute(card, config.home(), emit,
-                                                   self.scout.starter_idea)
+                                                   self.scout.starter_idea, *machine)
         except Exception as e:  # never leave a card stuck in "approved"
             status, result = "failed", f"{type(e).__name__}: {str(e)[:200]}"
             await emit("error", f"card #{card_id} failed: {result}", ok=False)

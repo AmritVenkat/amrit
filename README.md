@@ -402,6 +402,27 @@ unload_minutes = 10     # 0 = free the model right after each use
 The old Qt robot (`akshaya start --qt`) keeps its own hotkeys: **Ctrl+Alt+Space** to ask,
 **Ctrl+Alt+D** to dictate into any app (`ask_hotkey`, `dictate_hotkey`).
 
+## Tasks across apps
+
+Say or type several steps in one sentence, on the laptop or from the phone:
+
+- `open file explorer, copy my OS notes and send them to Manohar on WhatsApp` (or Gmail)
+- `play Believer on Spotify`, `open youtube and search lofi beats`
+- `open claude and give this prompt: ...`
+- `open notepad and type buy milk`, `copy resume.pdf to desktop`
+
+Opening apps and playing music happen at once. Sending, typing, pressing a button, copying into a
+folder and giving Claude a prompt wait for a Yes; the card shows the exact file, person and words.
+If two files or two people match, Akshaya asks which one. "The file" means the one selected in
+File Explorer.
+
+- **People:** `save contact Manohar +91 98765 43210, j@example.com` in chat, or
+  `akshaya contacts list|add|rm`. Unknown numbers are asked for once and remembered.
+- **WhatsApp and Claude** need the desktop app, and the laptop unlocked. Gmail, Spotify, files
+  and opening apps also work while it is locked.
+- Akshaya never types into command windows, never presses buy, pay or delete buttons, and never
+  sends files that look like passwords or keys.
+
 ## Recipes
 
 A recipe is a request you saved, run again by name.

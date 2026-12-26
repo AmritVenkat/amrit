@@ -297,6 +297,51 @@ def create_draft(to: str, subject: str, body: str) -> str:
     return d["id"]
 
 
+def send_mail(to: str, subject: str, body: str, file: Path | None = None) -> str:
+    """Write: sends for real, from the main account. Only `tasks.perform` calls it, after a Yes."""
+    import io
+    import mimetypes
+
+    from googleapiclient.http import MediaIoBaseUpload
+
+    m = EmailMessage()
+    m["To"], m["Subject"] = to, " ".join(subject.split())
+    m.set_content(body)
+    if file:
+        kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+        main, _, sub = kind.partition("/")
+        m.add_attachment(file.read_bytes(), maintype=main, subtype=sub, filename=file.name)
+    media = MediaIoBaseUpload(io.BytesIO(m.as_bytes()), mimetype="message/rfc822", resumable=True)
+    return _svc("gmail", "v1").users().messages().send(userId="me", body={},
+                                                       media_body=media).execute()["id"]
+
+
+def find_people(name: str, limit: int = 5) -> list[tuple[str, str]]:
+    """(name, address) of people called this in your recent mail, most seen first."""
+    from collections import Counter
+    from email.utils import getaddresses
+
+    words = re.findall(r"\w+", name.lower())
+    if not words:
+        return []
+    g = _svc("gmail", "v1")
+    q = " ".join(words)
+    ids = g.users().messages().list(userId="me", q=f"from:({q}) OR to:({q})",
+                                    maxResults=20).execute().get("messages", [])
+    seen: Counter = Counter()
+    names: dict[str, str] = {}
+    for m in ids:
+        msg = g.users().messages().get(userId="me", id=m["id"], format="metadata",
+                                       metadataHeaders=["From", "To", "Cc"]).execute()
+        for who, addr in getaddresses([h["value"] for h in msg["payload"].get("headers", [])]):
+            addr = addr.lower()
+            if "@" in addr and all(w in f"{who} {addr}".lower() for w in words) \
+                    and not re.search(r"no-?reply", addr):
+                seen[addr] += 1
+                names.setdefault(addr, who or addr)
+    return [(names[a], a) for a, _ in seen.most_common(limit)]
+
+
 # ---- Calendar ----------------------------------------------------------------
 
 def calendar_upcoming(days: int = 7, max_results: int = 25,
