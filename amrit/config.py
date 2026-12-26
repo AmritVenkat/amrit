@@ -138,7 +138,7 @@ hackathon_cards = true
 web_search = true
 
 [desktop]
-# Play the full-screen web-runner opening when Akshaya starts at sign-in (click or any key skips).
+# Play the full-screen red and black opening when Akshaya starts at sign-in (click or any key skips).
 # See it any time with: akshaya intro
 startup_intro = true
 

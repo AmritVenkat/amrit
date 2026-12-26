@@ -9,6 +9,9 @@
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
+  <iframe id="opening" title="Opening animation" aria-hidden="true" hidden></iframe>
+  <script src="opening.js"></script>
+
   <section id="pair" hidden>
     <canvas id="pairbot" aria-hidden="true"></canvas>
     <h1>Akshaya</h1>
@@ -104,6 +107,11 @@
             <dt>App version</dt><dd id="s-version"></dd>
           </dl>
         </article>
+        <div class="tile row">
+          <span>Opening animation</span>
+          <button id="openingplay" class="small">Play</button>
+          <button id="openingtoggle" class="small" aria-pressed="true">On</button>
+        </div>
         <button id="unpair" class="big danger">Unpair this phone</button>
         <p class="muted">To revoke its access on the laptop too: <code>akshaya phone devices</code>, then <code>akshaya phone revoke &lt;id&gt;</code>.</p>
         <p class="muted center-text">Built by Amrit</p>

@@ -316,6 +316,9 @@ details[open] summary::before { content: "▾"; }
 #toast { position: fixed; left: 50%; bottom: 80px; transform: translateX(-50%) skewX(-6deg); z-index: 20; max-width: 92%; width: max-content; background: var(--dots), #143B99; border: 2.5px solid var(--ink); box-shadow: 0 0 0 1.5px var(--sky), 4px 4px 0 1.5px var(--ink); color: #fff; border-radius: 8px; padding: 6px 16px; font-size: 14px; font-weight: 600; text-align: center; pointer-events: none; }
 #toast.bad { background: var(--dots), #3A2804; box-shadow: 0 0 0 1.5px var(--gold), 4px 4px 0 1.5px var(--ink); color: #FFD76A; }
 
+/* light: a frame whose color scheme differs from its page would be painted opaque */
+#opening { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 1000; color-scheme: light; background: transparent; }
+
 @media (prefers-reduced-motion: reduce) {
   button, button::after, .meter .bar i { transition: none; }
   button::after { display: none; }

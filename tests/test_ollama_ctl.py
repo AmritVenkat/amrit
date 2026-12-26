@@ -73,6 +73,9 @@ def test_opening_page_matches_the_app():
     js = (root / "amrit/robot/ui/splash.js").read_text(encoding="utf-8")
     rs = (root / "desktop/src/main.rs").read_text(encoding="utf-8")
     assert f'"{bot_name().upper()}"' in js and CREDIT in js and "prefers-reduced-motion" in js
+    www = root / "android/app/src/main/assets/www"
+    for f in ("splash.html", "splash.js"):
+        assert (www / f).read_text(encoding="utf-8") == (root / "amrit/robot/ui" / f).read_text(encoding="utf-8"), f
     for cmd in ("splash_ready", "splash_done"):
         assert f'invoke("{cmd}")' in js and f"fn {cmd}(" in rs
 
