@@ -767,8 +767,9 @@ def start_cmd(no_robot: bool, qt: bool = False, tray: bool = False, intro: bool 
     the Tauri app (tray + window) by default, the Qt robot with --qt or if it isn't built."""
     from amrit import desktop_ctl, ollama_ctl
 
-    # At sign-in the opening comes first; the app waits for the service by itself.
-    shown = bool(intro and config.load().startup_intro and not no_robot and not qt
+    # The opening comes first, at sign-in and when you start it yourself (not with a bare
+    # --tray); the app waits for the service by itself.
+    shown = bool((intro or not tray) and config.load().startup_intro and not no_robot and not qt
                  and desktop_ctl.launch(hidden=tray, intro=True))
     rc = daemon_start()
     if rc:
@@ -786,7 +787,7 @@ def start_cmd(no_robot: bool, qt: bool = False, tray: bool = False, intro: bool 
     if not qt:
         if shown or desktop_ctl.launch(hidden=tray):
             console.print(f"[green]{bot_name()} app:[/] " + ("in the tray (bottom right)" if tray
-                          else "window open; it stays in the tray when you close it"))
+                          else "running, icon in the tray (bottom right). Close it all: akshaya stop"))
             return 0
         console.print("[yellow]Desktop app not built yet[/] (cd desktop; cargo build --release). "
                       "Using the Qt robot.")
@@ -1056,7 +1057,7 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--no-robot", action="store_true", help="no app or robot, just the service")
     st.add_argument("--qt", action="store_true", help="use the old Qt robot instead of the app")
     st.add_argument("--tray", action="store_true", help="start the app in the tray, no window")
-    st.add_argument("--intro", action="store_true", help="play the full-screen opening first")
+    st.add_argument("--intro", action="store_true", help="with --tray: still play the opening (used at sign-in)")
     sub.add_parser("intro", help="play the full-screen opening now")
     sub.add_parser("stop", help="stop everything: robot, daemon, Ollama")
     lo = sub.add_parser("local", help="turn the local model (Ollama) on or off to save RAM")

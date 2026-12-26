@@ -3,6 +3,7 @@
 //! destroyed when closed, so it uses no RAM until opened again.
 //! `--hidden` starts in the tray only, `--panel` also opens the window. A second launch opens it.
 //! `--intro` plays the full-screen opening (splash.html), also when the app is already running.
+//! Opening the window plays it too, unless config.toml has `startup_intro = false`.
 //! The page reaches the daemon only through `request`, which checks ALLOWED (same list as
 //! amrit/robot/panel.py). Vault files are picked and opened here, never by the page.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -247,6 +248,9 @@ fn open_panel_tab(app: &AppHandle, tab: Option<&'static str>) -> tauri::Result<(
         }
         return w.set_focus();
     }
+    if opening_on() {
+        let _ = open_splash(app); // tears open onto the window; the window opens even if it can't
+    }
     let opener = app.clone();
     WebviewWindowBuilder::new(app, "panel", WebviewUrl::App("panel.html".into()))
         .on_page_load(move |w, p| {
@@ -259,7 +263,7 @@ fn open_panel_tab(app: &AppHandle, tab: Option<&'static str>) -> tauri::Result<(
         .inner_size(1180.0, 760.0)
         .min_inner_size(900.0, 600.0)
         .theme(Some(Theme::Dark))
-        .initialization_script("window.__BOT = 'Akshaya';")
+        .initialization_script("window.__BOT = 'Akshaya'; window.__NO_INTRO = true;")
         .on_navigation(move |url| {
             // only the app's own pages load here; web links open in your normal browser
             let local = url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost");
@@ -276,6 +280,15 @@ fn open_panel_tab(app: &AppHandle, tab: Option<&'static str>) -> tauri::Result<(
 
 /// Which showing is on screen, so an old timer never closes a newer one.
 static SPLASH: AtomicU64 = AtomicU64::new(0);
+
+/// `[desktop] startup_intro` in config.toml; on unless it says false.
+fn opening_on() -> bool {
+    let text = std::fs::read_to_string(daemon::home().join("config.toml")).unwrap_or_default();
+    !text.lines().any(|l| {
+        let mut kv = l.split('#').next().unwrap_or("").splitn(2, '=').map(str::trim);
+        kv.next() == Some("startup_intro") && kv.next() == Some("false")
+    })
+}
 
 /// Close the opening after `secs` whatever the page does: it must never stay over the desktop.
 fn splash_deadline(app: &AppHandle, secs: u64) {
@@ -467,7 +480,14 @@ fn main() {
     tauri::Builder::default()
         // first: a second launch hands over to this one and just opens the window
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            let _ = if args.iter().any(|a| a == "--intro") { open_splash(app) } else { open_panel(app) };
+            // `akshaya intro` sends --hidden --intro: only the opening, no window
+            let has = |f: &str| args.iter().any(|a| a == f);
+            if has("--intro") {
+                let _ = open_splash(app);
+            }
+            if !(has("--intro") && has("--hidden")) {
+                let _ = open_panel(app);
+            }
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())

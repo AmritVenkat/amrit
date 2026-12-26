@@ -97,7 +97,7 @@
   }
 
   function play() {
-    if (reduce.matches) return;
+    if (reduce.matches || window.__NO_INTRO) return;   // the desktop app plays splash.html instead
     done = false;
     intro.classList.remove("play", "leave");
     void intro.offsetWidth;                      // restart every animation
