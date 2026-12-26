@@ -269,6 +269,9 @@ def validate(obj, text: str, before: str = "") -> list[dict]:
                 w for w in step["query"].split() if not _near(w.lower(), ("spotify", "youtube"), 0.75))
             if step["query"] and not _said(step["query"], text, 0.5):
                 return []
+            # "another song", "a different one", "something else"
+            step["again"] = bool(re.search(r"\b(?:another|different|other|something else|next)\b",
+                                           now, re.I))
             # no name found: only "play some songs" means any song, the rest is asked about
             step["any"] = not step["query"] and bool(re.search(
                 r"\b(?:some|any|my|liked|few)\b[^,.]{0,20}\b(?:so\w{0,2}gs?|gsams?|music|playlists?|tracks?|"
@@ -913,11 +916,14 @@ class Tasks:
                     s["path"] = last
 
     def _song(self, s: dict) -> None:
-        if s["query"] and all(w in _ANOTHER | _ANY_SONG | {"one"} for w in _tokens(s["query"])):
-            # "play another song": the next video for the same words, else ask
-            s["query"], s["any"] = "", False
+        bare = all(w in _ANOTHER | _ANY_SONG | {"one"} for w in _tokens(s["query"]))
+        if s.get("again") and (bare or _said(s["query"], self._music.get("query", ""))):
+            # the next video for the same words, else ask
+            s["again"] = False
             if self._music and s["on"] in ("", "youtube"):
                 s.update(on="youtube", query=self._music["query"], skip_ids=self._music["ids"])
+            elif bare:
+                s["query"], s["any"] = "", False
         if not s["query"] and not s.get("any"):
             def name(answer: str) -> bool:
                 if len(_tokens(answer)) > 12:
