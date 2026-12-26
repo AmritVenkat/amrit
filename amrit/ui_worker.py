@@ -232,6 +232,15 @@ class UIA:
         except Exception:                 # the page changed under us: the caller polls again
             return []
 
+    def tabs(self, hwnd) -> list:
+        """The browser's own tabs (outside the page)."""
+        try:
+            found = self.root.ElementFromHandle(hwnd).FindAll(
+                4, self.root.CreatePropertyCondition(UIA_CONTROL_TYPE, 50019))
+            return [found.GetElement(i) for i in range(found.Length)]
+        except Exception:
+            return []
+
     @staticmethod
     def name(el) -> str:
         try:
@@ -500,11 +509,18 @@ def matches(query: str, name: str) -> bool:
     return bool(want) and hits * 2 >= len(want)
 
 
-def pause_spotify(ui: UIA) -> None:
-    """Don't leave the last song running under the new one. Best effort: open tabs only."""
+PLAYER = re.compile(r"^(play|pause)\b.*(\(k\)|shortcut)", re.I)      # YouTube's own button
+
+
+def pause_music(ui: UIA) -> None:
+    """Don't leave the last song running under the new one. Best effort: only the tab showing
+    in each browser window can be reached."""
     for hwnd, exe, title in windows():
-        if exe == "spotify.exe" or (exe in BROWSERS and ("\u2022" in title or "spotify" in title.lower())):
-            b = ui.button(hwnd, lambda n: norm(n) == "pause")
+        low = title.lower()
+        music = exe == "spotify.exe" or (exe in BROWSERS and ("\u2022" in title or "spotify" in low))
+        if music or (exe in BROWSERS and "youtube" in low):
+            b = ui.button(hwnd, lambda n: norm(n) == "pause" if music
+                          else bool(PLAYER.match(n)) and norm(n).startswith("pause"))
             if b:
                 try:
                     ui.press(b)
@@ -512,11 +528,37 @@ def pause_spotify(ui: UIA) -> None:
                     pass
 
 
+def pause_tab(ui: UIA, title: str) -> int:
+    """Pause the video Akshaya itself started earlier, when its tab is behind others. Other
+    playing tabs are the user's own and stay as they are."""
+    want, n = norm(title)[:60], 0
+    for hwnd, exe, _ in windows() if want else ():
+        if exe not in BROWSERS:
+            continue
+        for tab in ui.tabs(hwnd):
+            name = norm(ui.name(tab))
+            if want in name and name.endswith("audio playing"):
+                try:
+                    tab.GetCurrentPattern(10010).QueryInterface(
+                        ui.api.IUIAutomationSelectionItemPattern).Select()
+                except Exception:
+                    continue
+                b = wait_for(lambda: ui.button(hwnd, lambda x: bool(PLAYER.match(x))
+                                               and norm(x).startswith("pause")), 3, 0.3)
+                if b:
+                    ui.press(b)
+                    n += 1
+    return n
+
+
 def do_play(job) -> dict:
     """Open Spotify on the search and press Play on the song asked for, never on another one.
     Works while locked: the button is pressed through UI Automation, without keys."""
     ui, query = UIA(), job.get("query", "")
     app = job["uri"].startswith("spotify:")
+    if not job.get("rehearse"):
+        pause_music(ui)
+        pause_tab(ui, job.get("last", ""))
     hwnd = open_front("path", job["uri"], "spotify")
     if app or not hwnd:
         win = find_window(lambda exe, title: exe == "spotify.exe" if app
@@ -544,13 +586,11 @@ def do_play(job) -> dict:
     return {"playing": got[1] if started else "", "why": "" if started else "pressed"}
 
 
-PLAYER = re.compile(r"^(play|pause)\b.*(\(k\)|shortcut)", re.I)
-
-
 def do_youtube(job) -> dict:
     """Open one video and make sure it runs: browsers sometimes hold autoplay back."""
     ui = UIA()
-    pause_spotify(ui)
+    pause_music(ui)
+    pause_tab(ui, job.get("last", ""))
     hwnd = open_front("path", job["url"], "youtube")
     if not hwnd:
         return {"playing": False}

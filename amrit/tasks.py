@@ -642,8 +642,9 @@ def _play(step: dict, m: Machine) -> str:
         if not video:
             m.open("https://www.youtube.com/results?search_query=" + quote_plus(q), "youtube")
             return f"Opened YouTube's results for {q}, but I could not pick the video myself"
-        step["video"] = video[0]
-        got = m.ui("youtube", 60, url=f"https://www.youtube.com/watch?v={video[0]}")
+        step["video"], step["title"] = video
+        got = m.ui("youtube", 60, url=f"https://www.youtube.com/watch?v={video[0]}",
+                   **({"last": step["last"]} if step.get("last") else {}))
         return f"Playing {video[1]} on YouTube" if got["playing"] else \
             f"Opened {video[1]} on YouTube, but I could not confirm it started. Press play if it is quiet"
     app = m.has_link("spotify")
@@ -652,7 +653,7 @@ def _play(step: dict, m: Machine) -> str:
             f"https://open.spotify.com/search/{quote(q, safe='')}/tracks"
     else:
         uri = "spotify:collection:tracks" if app else "https://open.spotify.com/collection/tracks"
-    got = m.ui("play", 70, uri=uri, query=q)
+    got = m.ui("play", 70, uri=uri, query=q, **({"last": step["last"]} if step.get("last") else {}))
     if got["playing"]:
         return f"Playing {got['playing']} on Spotify"
     if q and got.get("why") == "missing":
@@ -856,7 +857,8 @@ class Tasks:
                 return _say(". ".join(said) + ".", _has_path(steps))
             await emit("tool_result", f"{name} ok", tool=name)
             if s.get("video"):
-                self._music = {"query": s["query"], "ids": [*s["skip_ids"], s["video"]][-30:]}
+                self._music = {"query": s["query"], "ids": [*s["skip_ids"], s["video"]][-30:],
+                               "title": s["title"]}
         rest = steps[cut:]
         if not rest:
             return _say(". ".join(said) + ".", _has_path(steps))
@@ -929,6 +931,7 @@ class Tasks:
         if s["on"] == "youtube" and not s["query"]:
             s["query"] = "popular songs mix"
         self._player = s["on"]
+        s["last"] = self._music.get("title", "")
         if s["on"] == "youtube" and not s.get("skip_ids"):
             s["skip_ids"] = []
 

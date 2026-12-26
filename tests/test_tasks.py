@@ -329,6 +329,7 @@ def test_another_song_is_the_next_video(files):
     model.answers = {PLAN: json.dumps({"steps": [{**YT, "query": "another song", "on": ""}]})}
     assert "Playing Another hit" in text(say(d, "play another song"))
     assert d.tasks.m.did[-2] == ("search", "sidsriram song")
+    assert d.tasks.m.did[-1][1]["last"] == "Sid Sriram hits"      # the old song gets paused
 
 
 def test_notepad_is_not_notepad_plus_plus():
