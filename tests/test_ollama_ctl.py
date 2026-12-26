@@ -48,6 +48,35 @@ def test_start_uses_desktop_app_and_flags(monkeypatch):
     assert cli.start_cmd(False, False, True) == 0 and calls == [True]
 
 
+def test_sign_in_plays_the_opening_first_unless_turned_off(monkeypatch):
+    from types import SimpleNamespace
+
+    from amrit import cli, desktop_ctl
+
+    a = cli.build_parser().parse_args(["start", "--tray", "--intro"])
+    order = []
+    monkeypatch.setattr(cli, "daemon_start", lambda: order.append("daemon") or 0)
+    monkeypatch.setattr(cli.client, "call", lambda *a, **k: _done({"on": False}))
+    monkeypatch.setattr(desktop_ctl, "launch", lambda **kw: order.append(kw) or "exe")
+    for on, want in ((True, [{"hidden": True, "intro": True}, "daemon"]), (False, ["daemon", {"hidden": True}])):
+        order.clear()
+        monkeypatch.setattr(cli.config, "load", lambda on=on: SimpleNamespace(startup_intro=on))
+        assert cli.start_cmd(False, a.qt, a.tray, a.intro) == 0 and order == want
+
+
+def test_opening_page_matches_the_app():
+    from pathlib import Path
+
+    from amrit.naming import CREDIT, bot_name
+
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "amrit/robot/ui/splash.js").read_text(encoding="utf-8")
+    rs = (root / "desktop/src/main.rs").read_text(encoding="utf-8")
+    assert f'"{bot_name().upper()}"' in js and CREDIT in js and "prefers-reduced-motion" in js
+    for cmd in ("splash_ready", "splash_done"):
+        assert f'invoke("{cmd}")' in js and f"fn {cmd}(" in rs
+
+
 async def _done(v):
     return v
 

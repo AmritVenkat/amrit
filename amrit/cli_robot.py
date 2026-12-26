@@ -186,7 +186,7 @@ def autostart_cmd(action: str) -> int:
         return 1
     import winreg
 
-    cmd = f'"{_pythonw()}" -m amrit start --tray'
+    cmd = f'"{_pythonw()}" -m amrit start --tray --intro'
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0,
                         winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
         if action == "on":

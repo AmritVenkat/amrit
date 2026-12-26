@@ -293,7 +293,8 @@ random nonce matches.
 ```powershell
 pip install -e ".[robot,voice]"   # once: Qt, faster-whisper, mic, hotkeys, Windows voice
 akshaya robot                        # Akshaya appears bottom right (starts the daemon if needed)
-akshaya autostart on                 # daemon + robot start when you sign in
+akshaya autostart on                 # opening animation + daemon + tray app when you sign in
+akshaya intro                        # play the opening now; off at sign-in: [desktop] startup_intro = false
 akshaya timer 25 "DBMS assignment"   # focus timer; stop / status; --no-focus keeps notifications
 akshaya voice test                   # 4 s mic check: shows what Whisper heard
 ```

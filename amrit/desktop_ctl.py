@@ -26,8 +26,9 @@ def find_exe() -> Path | None:
     return None
 
 
-def launch(hidden: bool = False, panel: bool = False) -> Path | None:
-    """`panel` opens the window too (a second launch always does)."""
+def launch(hidden: bool = False, panel: bool = False, intro: bool = False) -> Path | None:
+    """`panel` opens the window too (a second launch always does). `intro` plays the full-screen
+    opening, in the running app if there is one."""
     exe = find_exe()
     if not exe:
         return None
@@ -35,7 +36,8 @@ def launch(hidden: bool = False, panel: bool = False) -> Path | None:
                 "stderr": subprocess.DEVNULL}
     if os.name == "nt":
         kw["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW
-    subprocess.Popen([str(exe)] + (["--hidden"] if hidden else []) + (["--panel"] if panel else []), **kw)
+    subprocess.Popen([str(exe)] + (["--hidden"] if hidden else []) + (["--panel"] if panel else [])
+                     + (["--intro"] if intro else []), **kw)
     return exe
 
 

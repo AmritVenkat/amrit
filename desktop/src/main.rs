@@ -2,6 +2,7 @@
 //! transparent always-on-top window). The Akshaya window runs the same page as the Qt app and is
 //! destroyed when closed, so it uses no RAM until opened again.
 //! `--hidden` starts in the tray only, `--panel` also opens the window. A second launch opens it.
+//! `--intro` plays the full-screen opening (splash.html), also when the app is already running.
 //! The page reaches the daemon only through `request`, which checks ALLOWED (same list as
 //! amrit/robot/panel.py). Vault files are picked and opened here, never by the page.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -12,6 +13,7 @@ mod robot;
 use serde_json::{json, Value};
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
@@ -270,6 +272,66 @@ fn open_panel_tab(app: &AppHandle, tab: Option<&'static str>) -> tauri::Result<(
     Ok(())
 }
 
+// ---- the opening (splash.html) -----------------------------------------------------------
+
+/// Which showing is on screen, so an old timer never closes a newer one.
+static SPLASH: AtomicU64 = AtomicU64::new(0);
+
+/// Close the opening after `secs` whatever the page does: it must never stay over the desktop.
+fn splash_deadline(app: &AppHandle, secs: u64) {
+    let (app, id) = (app.clone(), SPLASH.load(Ordering::SeqCst));
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(secs)).await;
+        if SPLASH.load(Ordering::SeqCst) == id {
+            if let Some(w) = app.get_webview_window("splash") {
+                let _ = w.destroy();
+            }
+        }
+    });
+}
+
+/// A see-through window over the whole main screen. It stays hidden until the page is ready and
+/// is destroyed at the end, so it uses no RAM afterwards.
+fn open_splash(app: &AppHandle) -> tauri::Result<()> {
+    if app.get_webview_window("splash").is_some() {
+        return Ok(());
+    }
+    let Some(m) = app.primary_monitor()? else { return Ok(()) };
+    SPLASH.fetch_add(1, Ordering::SeqCst);
+    let w = WebviewWindowBuilder::new(app, "splash", WebviewUrl::App("splash.html".into()))
+        .title("Akshaya")
+        .additional_browser_args(BROWSER_ARGS)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false)
+        .on_navigation(|url| url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost"))
+        .build()?;
+    w.set_position(*m.position())?;
+    w.set_size(*m.size())?;
+    splash_deadline(app, 20);
+    Ok(())
+}
+
+#[tauri::command]
+fn splash_ready(app: AppHandle, window: WebviewWindow) {
+    if window.label() == "splash" {
+        let _ = window.show();
+        let _ = window.set_focus();
+        splash_deadline(&app, 12);
+    }
+}
+
+#[tauri::command]
+fn splash_done(window: WebviewWindow) {
+    if window.label() == "splash" {
+        let _ = window.destroy();
+    }
+}
+
 // ---- the robot (native, see robot/) -------------------------------------------------------
 
 fn robot_file() -> PathBuf {
@@ -371,8 +433,9 @@ fn quick_note(app: AppHandle, text: String) {
 fn tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Akshaya", true, None::<&str>)?;
     let robot = MenuItem::with_id(app, "robot", "Show robot", true, None::<&str>)?;
+    let intro = MenuItem::with_id(app, "intro", "Play the opening", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit the Akshaya app", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &robot, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &robot, &intro, &quit])?;
     let mut b = TrayIconBuilder::with_id("main")
         .tooltip("Akshaya: built by Amrit")
         .menu(&menu)
@@ -382,6 +445,9 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
                 let _ = open_panel(app);
             }
             "robot" => show_robot(app),
+            "intro" => {
+                let _ = open_splash(app);
+            }
             "quit" => app.exit(0),
             _ => {}
         })
@@ -400,15 +466,15 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 fn main() {
     tauri::Builder::default()
         // first: a second launch hands over to this one and just opens the window
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            let _ = open_panel(app);
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            let _ = if args.iter().any(|a| a == "--intro") { open_splash(app) } else { open_panel(app) };
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Events::default())
         .invoke_handler(tauri::generate_handler![
             request, backlog, open_url, google_login, sys_stats, setup_state, vault_add, open_vault,
-            open_tab, start_daemon, quick_note
+            open_tab, start_daemon, quick_note, splash_ready, splash_done
         ])
         .setup(|app| {
             let h = app.handle().clone();
@@ -418,6 +484,9 @@ fn main() {
             let args: Vec<String> = std::env::args().collect();
             if !args.iter().any(|a| a == "--hidden") {
                 show_robot(&h);
+            }
+            if args.iter().any(|a| a == "--intro") {
+                let _ = open_splash(&h); // the app must start even if the opening can't
             }
             if args.iter().any(|a| a == "--panel") {
                 open_panel(&h)?;

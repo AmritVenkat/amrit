@@ -137,6 +137,11 @@ hackathon_cards = true
 # Never in local-only mode, and never when your files are part of the question.
 web_search = true
 
+[desktop]
+# Play the full-screen web-runner opening when Akshaya starts at sign-in (click or any key skips).
+# See it any time with: akshaya intro
+startup_intro = true
+
 [leetcode]
 # Your public LeetCode username (no login needed)
 username = ""
@@ -271,6 +276,7 @@ class Config:
     mail_query: str = "is:unread category:primary newer_than:3d"
     cache_minutes: float = 10
     leetcode_username: str = ""
+    startup_intro: bool = True
     scout_queries: list = field(default_factory=lambda: list(DEFAULT_SCOUT_QUERIES))
     scout_mail_query: str = "hackathon newer_than:14d"
     scout_region: str = "India"
@@ -443,6 +449,7 @@ def load() -> Config:
         reindex_hours=float(fs.get("reindex_hours", 6)),
         mail_query=raw.get("connectors", {}).get("mail_query", Config.mail_query),
         cache_minutes=float(raw.get("connectors", {}).get("cache_minutes", 10)),
+        startup_intro=bool(raw.get("desktop", {}).get("startup_intro", True)),
         leetcode_username=str(raw.get("leetcode", {}).get("username", "")).strip(),
         scout_queries=list(sc.get("queries", DEFAULT_SCOUT_QUERIES)),
         scout_mail_query=sc.get("mail_query", "hackathon newer_than:14d"),
