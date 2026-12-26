@@ -426,6 +426,15 @@ File Explorer.
 - Akshaya never types into command windows, never presses buy, pay or delete buttons, and never
   sends files that look like passwords or keys.
 
+## Seeing the screen
+
+Say `turn on screen reading` at the laptop once, then ask `what's on my screen`, `explain this
+error` or `summarize my screen`. Akshaya reads the text of the window you were using, on this
+laptop only, and the local model answers. It can't understand pictures, and it skips password
+managers and private browser windows. With it on, Akshaya can also find buttons by sight and check
+that a click or typing worked. An answer takes about 10 to 35 seconds, the slow end when the
+local model has to load (about 2.4 GB of memory, freed again after two idle minutes). The phone app can ask once it is on. `turn off screen reading` stops it.
+
 ## Recipes
 
 A recipe is a request you saved, run again by name.

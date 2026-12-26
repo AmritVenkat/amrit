@@ -43,6 +43,8 @@ class Laptop:
         self.did.append(("search", query))
         return ("secondvideo", "Another hit") if skip else self.video
 
+    see = staticmethod(lambda: False)
+
     def has_link(self, scheme):
         return self.spotify
 

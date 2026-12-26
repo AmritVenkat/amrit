@@ -25,7 +25,7 @@ from amrit.hub import ConnectorError, Hub, brief_text
 from amrit.naming import bot_name
 from amrit.llm import ModelError
 from amrit.memory import Memory
-from amrit import chat_actions, hackathons, organize, recipes, skills, tasks, toolroute
+from amrit import chat_actions, hackathons, organize, recipes, screen, skills, tasks, toolroute
 from amrit.search import SearchError, web_search
 from amrit.projects import project_detail
 from amrit.router import Router
@@ -88,6 +88,9 @@ ABOUT_BOT = """What Akshaya can do (and how):
   desktop". Akshaya asks when two files or people match. Sending, typing, pressing buttons and
   giving Claude a prompt wait for a Yes; the laptop must be unlocked for WhatsApp and Claude.
   "save contact Manohar +91 ..." (or `akshaya contacts`) keeps numbers and addresses.
+- Seeing the screen: "what's on my screen", "explain this error". Akshaya reads the text of the
+  window in use on this laptop only (not pictures, never password or private windows), and also
+  uses it to find buttons and check steps. Off until "turn on screen reading" at the laptop.
 - Recipes: after a question that used 2+ tools Akshaya offers to save it; then
   `akshaya recipe list|run <name>|add "<request>"|rm <name>`, phone /recipes and /run <name>.
 - Recurring jobs: `akshaya job add "weekdays 08:00" --recipe <name>` (also "mon,wed,fri 18:00",
@@ -311,6 +314,17 @@ class Agent:
             await send({"type": "chunk", "text": reply})
             await send({"type": "done", "run_id": run_id, "text": reply})
             return run_id
+
+        if self.tasks is not None and trigger in chat_actions.INTERACTIVE:
+            reply = self.tasks.screen_switch(user_text, trigger)
+            if reply is None and screen.asks(user_text):
+                if self.tasks.screen_on():
+                    return await self._look(user_text, send, emit, run_id)
+                reply = self.tasks.offer_screen(trigger)
+            if reply:
+                await send({"type": "chunk", "text": reply})
+                await send({"type": "done", "run_id": run_id, "text": reply, "action": True})
+                return run_id
 
         if (self.tasks is not None and trigger in chat_actions.INTERACTIVE
                 and self.tasks.wants(user_text, trigger)):
@@ -542,6 +556,38 @@ class Agent:
                                 hackathons.pick(text, items, hackathons.window(
                                     text, self.now().date()), self.now().date())[0][:40])
         return hackathons.answer(text, items, failed, self.now().date())
+
+    async def _look(self, text: str, send: Send, emit, run_id: int) -> int:
+        """Read the window in use and answer from it, on the local model only."""
+        await emit("tool_call", "screen.read", tool="screen.read")
+        answer: list[str] = []
+        try:
+            seen = await asyncio.to_thread(self.tasks.m.ui, "look", 45)
+        except tasks.TaskError as e:
+            await emit("tool_result", "screen.read failed", tool="screen.read", ok=False)
+            answer = [f"I couldn't look: {e}."]
+            await send({"type": "chunk", "text": answer[0]})
+        else:
+            # counts only: the text itself is never logged
+            await emit("tool_result", f"screen.read ok ({len(seen['text'])} characters)",
+                       tool="screen.read")
+            msgs = [{"role": "system", "content": screen.PROMPT.format(bot=bot_name())
+                     + f'\n<data source="screen">\n{_esc(screen.as_data(seen))}\n</data>'},
+                    {"role": "user", "content": text}]
+            try:
+                async for piece in self.router.stream("private", msgs, emit):
+                    answer.append(piece)
+                    await send({"type": "chunk", "text": piece})
+            except ModelError:
+                pass
+            if not "".join(answer).strip():
+                answer = [screen.plain(seen)]
+                await send({"type": "chunk", "text": answer[0]})
+        reply = "".join(answer)
+        self._mark_private(reply)
+        await send({"type": "done", "run_id": run_id, "text": reply, "private": True,
+                    "sensitive": True})
+        return run_id
 
     async def _plan_task(self, text: str, before: dict | None, emit) -> dict | None:
         """One quick-model call on the user's own message (and their last request, which it may

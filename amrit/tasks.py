@@ -31,7 +31,7 @@ import time
 from pathlib import Path
 from urllib.parse import quote, quote_plus
 
-from amrit import contacts
+from amrit import contacts, screen
 from amrit.connectors import google as gg
 from amrit.redact import redact_obj
 from amrit.safety import expand, is_denied_file, is_denied_name, walk
@@ -303,6 +303,7 @@ class Machine:
     def __init__(self):
         self._apps: list[tuple[str, str]] = []
         self._apps_at = 0.0
+        self.see = lambda: False               # set by Tasks: may screen text be read?
 
     def ui(self, job: str, timeout: float = 90, **fields) -> dict:
         """One job in a short-lived `amrit.ui_worker` process."""
@@ -617,11 +618,13 @@ def perform(step: dict, m: Machine) -> str:
             m.ui("claude", prompt=step["prompt"])
             return "Gave Claude your prompt"
         if do == "type":
-            m.ui("type", 40, app=step["app"], text=step["text"])
-            return f"Typed it into {step['app']}"
+            got = m.ui("type", 60, app=step["app"], text=step["text"], see=m.see())
+            return f"Typed it into {step['app']}" + (
+                ", but I can't see it there, so check it" if got.get("seen") is False else "")
         if do == "click":
-            m.ui("click", 40, app=step["app"], button=step["button"])
-            return f"Pressed {step['button']} in {step['app']}"
+            got = m.ui("click", 60, app=step["app"], button=step["button"], see=m.see())
+            return f"Pressed {step['button']} in {step['app']}" + (
+                ", but nothing changed on the screen" if got.get("seen") is False else "")
         if step["via"] == "gmail":
             gg.send_mail(step["email"], step["subject"], step["text"], path)
             return f"Sent it to {step['name']} from your Gmail"
@@ -707,11 +710,49 @@ class Tasks:
     def __init__(self, daemon):
         self.d = daemon
         self.m = Machine()
+        self.m.see = self.screen_on
         self.roots = [expand(r) for r in daemon.cfg.file_roots]
         self._open: dict[str, dict] = {}       # trigger -> the question or card it may answer
         self._last: dict[str, dict] = {}       # trigger -> the last request, for corrections
         self._music: dict = {}                 # what YouTube played last, for "another song"
         self._player = ""                      # where music last played, for "play X" alone
+
+    # ---- looking at the screen ------------------------------------------------
+
+    def screen_on(self) -> bool:
+        return self.d.router.settings.get(screen.SETTING, False) is True
+
+    def set_screen(self, on: bool, by: str) -> None:
+        self.d.router.settings.set(screen.SETTING, bool(on))
+        self.d.log.emit("system", f"screen reading {'on' if on else 'off'}", trigger=by)
+
+    def screen_switch(self, text: str, trigger: str) -> str | None:
+        """The reply when the message turns screen reading on or off, or answers the offer to."""
+        on = screen.switch(text)
+        p = self._pending(trigger)
+        if on is None and p and p.get("screen"):
+            if _YES.match(text):
+                on = True
+            elif _NO.match(text):
+                self._open.pop(self._who(trigger), None)
+                return "Okay, screen reading stays off."
+        if on is None:
+            return None
+        if on and trigger in ("phone", "app"):
+            return "Screen reading can only be turned on at the laptop."
+        if p and p.get("screen"):
+            self._open.pop(self._who(trigger), None)
+        self.set_screen(on, trigger)
+        return ("Screen reading is on. I look only when you ask or to check a step, the text stays "
+                "on this laptop, and I skip password and private windows. Ask me what's on your "
+                "screen; say \"turn off screen reading\" to stop.") if on else "Screen reading is off."
+
+    def offer_screen(self, trigger: str) -> str:
+        if trigger in ("phone", "app"):
+            return "Screen reading is off. Turn it on at the laptop: say \"turn on screen reading\"."
+        self._open[self._who(trigger)] = {"screen": True, "at": time.monotonic()}
+        return ("Screen reading is off. Turn it on? The text I read stays on this laptop and is "
+                "not saved. Reply \"yes\".")
 
     # one laptop conversation, one for each kind of phone
     @staticmethod
@@ -731,7 +772,7 @@ class Tasks:
         if p and "card" in p:
             if _YES.match(text) or _NO.match(text):
                 return True
-        elif p and (_NO.match(text) or len(text) <= 120):
+        elif p and "ask" in p and (_NO.match(text) or len(text) <= 120):
             return True
         return contacts.parse(text) is not None or looks_like_task(
             text, self._before(trigger) is not None)
@@ -760,6 +801,8 @@ class Tasks:
                 got = await self._answer_card(p, text, trigger)
                 if got:
                     return got
+            elif "ask" not in p:
+                pass
             elif _NO.match(text):
                 return _say("Okay, I left it.")
             elif not looks_like_task(text) and contacts.parse(text) is None:

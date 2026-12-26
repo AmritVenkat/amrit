@@ -24,6 +24,7 @@ TOOLS = {
     "claude.hooks": "Connecting Claude Code",
     "claude.sessions": "Checking on Claude Code",
     "mail": "Reading your mail",
+    "screen.read": "Looking at your screen",
     "task.open_app": "Opening the app",
     "task.open_folder": "Opening the folder",
     "task.open_file": "Opening the file",

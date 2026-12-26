@@ -62,6 +62,9 @@ kernel32.GlobalLock.argtypes, kernel32.GlobalLock.restype = [_P], _P
 kernel32.GlobalUnlock.argtypes = [_P]
 kernel32.OpenProcess.restype = _P
 kernel32.CloseHandle.argtypes = [_P]
+user32.WindowFromPoint.argtypes, user32.WindowFromPoint.restype = [wintypes.POINT], wintypes.HWND
+user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+user32.GetAncestor.restype = wintypes.HWND
 _ENUM = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
 
@@ -641,7 +644,17 @@ def do_type(job) -> dict:
     time.sleep(0.6)
     if before is not None:
         clip_text(before)
-    return {}
+    want = norm(job["text"])[:60]
+    if ui.box_with(hwnd, job["text"]) or any(
+            want in norm(ui.text(d)) for d in ui.all(hwnd, UIA_DOCUMENT)):
+        return {"seen": True}
+    if not job.get("see"):
+        return {"seen": None}
+    from amrit import ocr
+
+    words = {w for ln in seen_text(hwnd)[0] for w in norm(ocr.text_of(ln)).split()}
+    mine = norm(job["text"]).split()[:30]
+    return {"seen": bool(mine) and sum(w in words for w in mine) * 2 >= len(mine)}
 
 
 def do_click(job) -> dict:
@@ -654,22 +667,95 @@ def do_click(job) -> dict:
         raise Stop("I don't control command windows")
     focus(hwnd)
     ui, want = UIA(), norm(job["button"])
+    see = bool(job.get("see"))
+    before = seen_text(hwnd) if see else ([], 0, 0)
+    were = {w[0] for w in windows()} if see else set()
     hits = wait_for(lambda: [b for b in ui.all(hwnd, UIA_BUTTON, UIA_HYPERLINK, 50011, 50019, 50007)
-                             if norm(ui.name(b)) == want], 8, 0.5)
-    if not hits:
-        raise Stop(f"I could not find a button called \"{job['button']}\" there")
-    if len(hits) > 1:
-        raise Stop(f"there are {len(hits)} buttons called \"{job['button']}\", so I pressed none")
-    ui.press(hits[0])
-    return {}
+                             if norm(ui.name(b)) == want], 3 if see else 8, 0.5)
+    spots: list[tuple[int, int]] = []
+    if not hits and see:                  # the app hides its buttons: find the words by sight
+        from amrit import ocr
+
+        spots = ocr.find(before[0], job["button"])
+    n = len(hits) or len(spots)
+    if not n:
+        raise Stop(f"I could not find a button called \"{job['button']}\" there"
+                   + ("" if see else ". With screen reading on I could look for it by sight"))
+    if n > 1:
+        raise Stop(f"there are {n} things called \"{job['button']}\" there, so I pressed none")
+    if hits:
+        ui.press(hits[0])
+    else:
+        x, y = before[1] + spots[0][0], before[2] + spots[0][1]
+        need_front(hwnd)
+        if user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(x, y)), 2) != hwnd:
+            raise Stop("something covers that button, so I pressed nothing")
+        user32.SetCursorPos(x, y)
+        time.sleep(0.05)
+        user32.mouse_event(2, 0, 0, 0, 0)
+        user32.mouse_event(4, 0, 0, 0, 0)
+    if not see:
+        return {"seen": None}
+    time.sleep(1)
+    if not user32.IsWindow(hwnd) or {w[0] for w in windows()} - were:
+        return {"seen": True}             # it closed, or opened something
+    from amrit import ocr
+
+    now = [ocr.text_of(ln) for ln in seen_text(hwnd)[0]]
+    return {"seen": now != [ocr.text_of(ln) for ln in before[0]]}
 
 
-JOBS = {"selected": do_selected, "clip_file": do_clip_file, "whatsapp": do_whatsapp,
+# never read: password managers, private browsing, sign-in prompts
+SECRET = re.compile(r"1password|bitwarden|keepass|lastpass|dashlane|proton ?pass|authenticator|"
+                    r"incognito|inprivate|private browsing|credential|windows security|"
+                    r"password", re.I)
+
+
+def seen_text(hwnd) -> tuple[list, int, int]:
+    """(OCR lines, left, top) of a window. No words when it can't be read."""
+    from amrit import ocr
+
+    try:
+        png, x, y = ocr.picture(hwnd)
+        return ocr.read(png), x, y
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+        return [], 0, 0
+
+
+def do_look(job) -> dict:
+    """The text of the window in use, not counting Akshaya's own."""
+    from amrit import ocr
+
+    check_unlocked()
+    wins = [w for w in windows() if w[1] not in OWN and w[2] != "Program Manager"
+            and w[1] not in ("textinputhost.exe", "lockapp.exe", "clicktodo.exe")
+            and not user32.IsIconic(w[0]) and not cloaked(w[0])]
+    if not wins:
+        raise Stop("no window is open besides mine")
+    hwnd, exe, title = wins[0]
+    if SECRET.search(f"{exe} {title}"):
+        raise Stop("the window in front looks private (passwords or private browsing), so I "
+                   "don't read it")
+    lines, _, _ = seen_text(hwnd)
+    return {"app": exe.removesuffix(".exe"), "title": title,
+            "text": "\n".join(ocr.text_of(ln) for ln in lines),
+            "others": [t for _, e, t in wins[1:9] if not SECRET.search(f"{e} {t}")]}
+
+
+def cloaked(hwnd) -> bool:
+    """Store apps that sleep in the background still count as visible windows."""
+    v = wintypes.DWORD()
+    ctypes.WinDLL("dwmapi").DwmGetWindowAttribute(wintypes.HWND(hwnd), 14, ctypes.byref(v), 4)
+    return bool(v.value)
+
+
+JOBS = {"look": do_look, "selected": do_selected, "clip_file": do_clip_file, "whatsapp": do_whatsapp,
         "claude": do_claude, "play": do_play, "youtube": do_youtube, "open": do_open, "type": do_type, "click": do_click}
 
 
 def main() -> None:
     try:
+        user32.SetProcessDpiAwarenessContext(_P(-4))   # real pixels on scaled screens
         job = json.loads(sys.stdin.buffer.read().decode("utf-8"))
         out = {"ok": True, **JOBS[job["job"]](job)}
     except Stop as e:
