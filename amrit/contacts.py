@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import re
@@ -75,11 +76,14 @@ def _words(s: str) -> list[str]:
 
 
 def find(name: str) -> list[dict]:
-    """Exact name first, else everyone whose name holds all the words."""
+    """Exact name first, else everyone whose name holds all the words, else close spellings."""
     want = _words(name)
     rows = list_all()
     exact = [r for r in rows if _words(r["name"]) == want]
-    return exact or [r for r in rows if want and set(want) <= set(_words(r["name"]))]
+    some = exact or [r for r in rows if want and set(want) <= set(_words(r["name"]))]
+    # "manhar" for Manohar: the card shows the saved name and number before anything goes
+    return some or [r for r in rows if want and all(
+        len(w) > 3 and difflib.get_close_matches(w, _words(r["name"]), 1, 0.8) for w in want)]
 
 
 def save(name: str, phone: str = "", email: str = "") -> dict:

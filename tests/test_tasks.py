@@ -18,25 +18,30 @@ class Laptop:
 
     def __init__(self, selected=(), spotify=False, fail=None):
         self.did, self.picked, self.spotify, self.fail = [], list(selected), spotify, fail
+        self.plays, self.video = "Believer by Imagine Dragons", ("abcdefghijk", "Sid Sriram hits")
 
     def ui(self, job, timeout=90, **f):
         if self.fail == job:
             raise tasks.TaskError("the laptop is locked")
         self.did.append((job, f))
-        return {"ok": True, "playing": "Believer by Imagine Dragons"} if job == "play" else {"ok": True}
+        return {"ok": True, "playing": self.plays if job == "play" else True, "why": "missing"}
 
     def apps(self):
         return [("File Explorer", "Microsoft.Windows.Explorer"), ("WhatsApp", "wa"),
                 ("Notepad", "np"), ("Word", "w"), ("Google Chrome", "gc")]
 
-    def launch(self, app_id):
+    def launch(self, app_id, name=""):
         self.did.append(("launch", app_id))
 
     def show(self, path):
         self.did.append(("show", Path(path).name))
 
-    def open(self, target):
+    def open(self, target, name=""):
         self.did.append(("open", target))
+
+    def find_video(self, query, skip=()):
+        self.did.append(("search", query))
+        return ("secondvideo", "Another hit") if skip else self.video
 
     def has_link(self, scheme):
         return self.spotify
@@ -265,9 +270,102 @@ def test_play_on_spotify_needs_no_card(files):
     assert text(out) == "Playing Believer by Imagine Dragons on Spotify."
     assert d.tasks.m.did[0][1]["uri"] == "https://open.spotify.com/search/believer/tracks"
     assert not out[-1]["private"]
-    d, _ = setup(files, [{"do": "play", "query": "", "on": "spotify"}], spotify=True)
+    d, _ = setup(files, [{"do": "play", "query": "some songs", "on": "spotify"}], spotify=True)
     say(d, "open spotify and play some songs")
     assert d.tasks.m.did[0][1]["uri"] == "spotify:collection:tracks"
+
+
+YT = {"do": "play", "query": "sidsriram song", "on": "youtube"}
+WATCH = ("youtube", {"url": "https://www.youtube.com/watch?v=abcdefghijk"})
+
+
+def test_typo_in_youtube_still_plays_there(files):
+    """Regression: "youtueb" fell back to Spotify's Liked Songs."""
+    for on in ("youtube", "spotify", ""):                     # whatever the model says
+        d, _ = setup(files, [{**YT, "on": on}])
+        assert text(say(d, "play sidsriram song in youtueb")) == "Playing Sid Sriram hits on YouTube."
+        assert d.tasks.m.did == [("search", "sidsriram song"), WATCH]
+
+
+def test_a_correction_uses_the_last_request(files):
+    d, model = setup(files, [{**YT, "on": "spotify"}])
+    d.tasks.m.plays = ""
+    out = say(d, "play sidsriram song on spotify")
+    assert "played nothing" in text(out)
+    assert "Playing Sid Sriram hits on YouTube" in text(say(d, "i asked to you to play in youtube"))
+    assert "play sidsriram song on spotify" in model.prompts[-1]
+    # without an earlier request the same words name no song, so it asks for just that
+    d, _ = setup(files, [{"do": "play", "query": "", "on": "youtube"}])
+    assert text(say(d, "i asked to you to play in youtube")) == "Which song or artist should I play?"
+    assert "Playing" in text(say(d, "sid sriram")) and d.tasks.m.did[0] == ("search", "sid sriram")
+
+
+def test_a_question_form_is_still_a_request(files):
+    d, _ = setup(files, [YT])
+    assert "Playing" in text(say(d, "what's worng is the same play sidsriram on youtube"))
+
+
+def test_correcting_a_send_replaces_the_card(files, mailed):
+    contacts.save("Manohar", "+919876543210", "j@example.com")
+    d, model = setup(files, [send_step(text="hello")])
+    say(d, "whatsapp manohar hello")
+    assert "Gmail j@example.com" in text(say(d, "no i said gmail"))
+    assert len(d.approvals.list("pending")) == 1
+    assert "98765" not in "".join(model.prompts) and "example.com" not in "".join(model.prompts)
+
+
+def test_plain_play_keeps_the_last_player(files):
+    d, _ = setup(files, [{**YT, "query": "believer", "on": ""}])
+    say(d, "play believer")                                   # no Spotify app here
+    assert d.tasks.m.did[0][0] == "search"
+    d.tasks._player = "spotify"
+    say(d, "play believer")
+    assert d.tasks.m.did[-1][0] == "play"
+
+
+def test_another_song_is_the_next_video(files):
+    d, model = setup(files, [YT])
+    say(d, "play sidsriram song on youtube")
+    model.answers = {PLAN: json.dumps({"steps": [{**YT, "query": "another song", "on": ""}]})}
+    assert "Playing Another hit" in text(say(d, "play another song"))
+    assert d.tasks.m.did[-2] == ("search", "sidsriram song")
+
+
+def test_notepad_is_not_notepad_plus_plus():
+    from amrit.ui_worker import is_app
+    assert not is_app("Notepad", "notepad++.exe", "*new 22 - Notepad++")
+    assert is_app("Notepad", "notepad.exe", "Untitled") and is_app("Downloads", "explorer.exe",
+                                                                  "Downloads - File Explorer")
+
+
+def test_phone_is_not_the_laptop(files):
+    d, _ = setup(files, [{"do": "open_site", "site": "youtube", "search": ""}])
+    assert "not on your phone" in text(say(d, "Hey open YouTube in mobile"))
+    assert d.tasks.m.did == []
+
+
+def test_typos_in_people_files_folders(files, mailed):
+    contacts.save("Manohar", "+919876543210")
+    assert contacts.find("manhar")[0]["name"] == "Manohar" and contacts.find("priya") == []
+    assert tasks.find_files("dbms nots", [files])[0][0].name == "DBMS notes.pdf"
+    assert tasks.services_in("send in whatsap or gmial") == ["whatsapp", "gmail"]
+    assert tasks.services_in("play in you tube") == ["youtube"]
+    assert tasks.services_in("what should i tell my team") == []
+
+
+def test_only_the_song_asked_for_is_pressed():
+    from amrit.ui_worker import matches
+    assert matches("sidsriram song", "Kadhale Kadhale by Sid Sriram")
+    assert not matches("sidsriram song", "Liked Songs")
+    assert not matches("sidsriram song", "Song of Joy by Ed Sheeran")
+    assert matches("blinding lihgts", "Blinding Lights by The Weeknd")
+
+
+def test_first_video_skips_ads_and_shorts():
+    page = ('{"adSlotRenderer":{"videoId":"adadadadada"}},{"reelItemRenderer":{"videoId":"shortshorts"}},'
+            '{"videoRenderer":{"videoId":"ugiLf9jd1jM","thumbnail":{},"title":{"runs":[{"text":"A \\"B\\" \\u0026 C"}]}}}')
+    assert tasks.first_video(page) == ("ugiLf9jd1jM", 'A "B" & C')
+    assert tasks.first_video("<html>") is None
 
 
 def test_claude_prompt_is_word_for_word_and_waits(files):
@@ -385,7 +483,9 @@ def test_model_quirks_are_cleaned_up():
     (FULL, True), ("play some son gsam to spoity", True), ("open notepad", True),
     ("send the deck to priya on gmail", True), ("whatsapp mom i am late", True),
     ("hey akshaya can you open chrome", True), ("copy my resume to desktop", True),
-    ("what is an open source license", False), ("how do i send a file on whatsapp", False),
+    ("what is an open source license", False), ("i asked to you to play in youtube", True),
+    ("what's worng is the same play sidsriram on youtube", True), ("yo put on sid sriram in yt", True),
+    ("can u plz opn my dowloads folder", True), ("shoot manohar a whatsap sayin hi", True),
     ("pause", False), ("play", False), ("play the next song", False), ("play music", False),
     ("open issues in my repo", False), ("add these to my inbox", False),
     ("remind me to send the report to priya", False), ("don't send it to priya", False),

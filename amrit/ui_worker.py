@@ -12,9 +12,11 @@ Enter or Send. If that can't be proved, stop and say so.
 from __future__ import annotations
 
 import ctypes
+import difflib
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from ctypes import wintypes
@@ -417,46 +419,161 @@ def copied(hwnd) -> str:
     return norm(read_clip_text() or "")
 
 
-PLAY = re.compile(r"^play (?!pause)(.+)", re.I)
+BROWSERS = {"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe",
+            "arc.exe", "zen.exe"}
+OWN = {"amrit-desktop.exe"}
+
+
+def is_locked() -> bool:
+    try:
+        check_unlocked()
+        return False
+    except Stop:
+        return True
+
+
+def is_app(name: str, exe: str, title: str) -> bool:
+    """Is this window that app's? "Notepad" is not "Notepad++"."""
+    want = norm(name)
+    return bool(want) and (exe.removesuffix(".exe") == want.replace(" ", "") or bool(
+        re.search(rf"(?<![\w]){re.escape(want)}(?![\w+#])", norm(title))))
+
+
+def open_front(kind: str, target: str, name: str = "") -> int:
+    """Open it and bring its window to the front, over Akshaya's own. Returns the window
+    (0 when none was found). Windows starts things a background service opens behind the
+    window in use, so this has to be done by hand."""
+    before = {h: t for h, _, t in windows()}
+    if kind == "app":
+        subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{target}"])
+    elif kind == "select":
+        subprocess.Popen(f'explorer.exe /select,"{target}"')
+    else:
+        open_uri(target)
+    web = target.startswith(("http://", "https://"))
+    folder = kind == "select" or (kind == "path" and os.path.isdir(target))
+    start = time.monotonic()
+
+    def look():
+        now = [w for w in windows() if w[1] not in OWN and w[1] != "lockapp.exe"]
+        if web:
+            now = [w for w in now if w[1] in BROWSERS]
+        elif folder:
+            now = [w for w in now if w[1] == "explorer.exe" and w[2] != "Program Manager"]
+        new = [w for w in now if w[0] not in before]
+        if new:
+            return new[0]
+        waited = time.monotonic() - start
+        if web and now and (now[0][2] != before.get(now[0][0]) or waited > 4):
+            return now[0]                 # a new tab goes to the browser window used last
+        if not web and waited > (1.5 if folder else 4):     # it was open already
+            return next((w for w in now if is_app(name, w[1], w[2])), None)
+        return None
+
+    win = wait_for(look, 8, 0.25)
+    if not win:
+        return 0
+    if not is_locked():
+        try:
+            focus(win[0])
+        except Stop:                      # opened all the same
+            pass
+    return win[0]
+
+
+def do_open(job) -> dict:
+    return {"front": bool(open_front(job["kind"], job["target"], job.get("name", "")))}
+
+
+PLAY = re.compile(r"^play (.+)", re.I)
+SMALL = {"the", "and", "song", "songs", "music", "track", "video", "play", "by", "from", "for", "of"}
+
+
+def matches(query: str, name: str) -> bool:
+    """Is this the song or artist asked for? Close spellings and joined words count
+    ("sidsriram" is "Sid Sriram"); shared filler like "song" does not."""
+    words = re.findall(r"\w+", name.lower())
+    have = words + ["".join(p) for p in zip(words, words[1:])]
+    want = [w for w in re.findall(r"\w+", query.lower()) if w not in SMALL]
+    hits = sum(w in have or (len(w) > 3 and bool(difflib.get_close_matches(w, have, 1, 0.8)))
+               for w in want)
+    return bool(want) and hits * 2 >= len(want)
+
+
+def pause_spotify(ui: UIA) -> None:
+    """Don't leave the last song running under the new one. Best effort: open tabs only."""
+    for hwnd, exe, title in windows():
+        if exe == "spotify.exe" or (exe in BROWSERS and ("\u2022" in title or "spotify" in title.lower())):
+            b = ui.button(hwnd, lambda n: norm(n) == "pause")
+            if b:
+                try:
+                    ui.press(b)
+                except Stop:
+                    pass
 
 
 def do_play(job) -> dict:
-    """Open Spotify on the search and press the first Play button in it. Works while locked:
-    the button is pressed through UI Automation, without keys."""
-    ui = UIA()
-    open_uri(job["uri"])
+    """Open Spotify on the search and press Play on the song asked for, never on another one.
+    Works while locked: the button is pressed through UI Automation, without keys."""
+    ui, query = UIA(), job.get("query", "")
     app = job["uri"].startswith("spotify:")
-
-    def match(exe, title):
-        return exe == "spotify.exe" if app else "spotify" in title.lower()
-
-    win = find_window(match, 25)
-    if not win:
-        raise Stop("Spotify did not open")
-    hwnd = win[0]
-    want = [w for w in re.findall(r"\w+", job.get("query", "").lower()) if len(w) > 2]
+    hwnd = open_front("path", job["uri"], "spotify")
+    if app or not hwnd:
+        win = find_window(lambda exe, title: exe == "spotify.exe" if app
+                          else "spotify" in title.lower(), 20)
+        if not win:
+            raise Stop("Spotify did not open")
+        hwnd = win[0]
 
     def pick():
-        names = [(b, PLAY.match(ui.name(b))) for b in ui.all(hwnd, UIA_BUTTON)]
-        hits = [(b, m.group(1)) for b, m in names if m]
-        good = [h for h in hits if any(w in h[1].lower() for w in want)]
-        return (good or ([] if want else hits) or [None])[0]
+        # songs are "Play <title> by <artist>"; the sidebar's own lists have no " by "
+        names = [(b, m.group(1)) for b in ui.all(hwnd, UIA_BUTTON) if (m := PLAY.match(ui.name(b)))]
+        if query:
+            return next(((b, n) for b, n in names if " by " in n and matches(query, n)), None)
+        return next(((b, n) for b, n in names if norm(n) == "liked songs"), None)
 
     got = wait_for(pick, job.get("wait", 20), 0.7)
     if not got:
-        return {"playing": "", "why": "opened"}
+        return {"playing": "", "why": "missing"}
     if job.get("rehearse"):
         return {"playing": got[1], "ready": True}
+    was = bool(ui.button(hwnd, lambda n: norm(n) == "pause"))
     ui.press(got[0])
-    started = wait_for(lambda: ui.button(hwnd, lambda n: norm(n) == "pause"
-                                         or norm(n).startswith("pause ")), 8, 0.5)
+    started = wait_for(lambda: ui.button(hwnd, lambda n: norm(n) == norm("pause " + got[1])
+                                         or (not was and norm(n) == "pause")), 8, 0.5)
     return {"playing": got[1] if started else "", "why": "" if started else "pressed"}
 
 
+PLAYER = re.compile(r"^(play|pause)\b.*(\(k\)|shortcut)", re.I)
+
+
+def do_youtube(job) -> dict:
+    """Open one video and make sure it runs: browsers sometimes hold autoplay back."""
+    ui = UIA()
+    pause_spotify(ui)
+    hwnd = open_front("path", job["url"], "youtube")
+    if not hwnd:
+        return {"playing": False}
+    pressed = 0.0
+
+    def state() -> bool:
+        nonlocal pressed
+        b = ui.button(hwnd, lambda n: bool(PLAYER.match(n)))
+        name = norm(ui.name(b)) if b else ""
+        if name.startswith("play") and time.monotonic() - max(pressed, start + 2) > 3:
+            pressed = time.monotonic()
+            try:
+                ui.press(b)
+            except Stop:
+                pass
+        return name.startswith("pause")
+
+    start = time.monotonic()
+    return {"playing": bool(wait_for(state, 20, 0.6))}
+
+
 def _app_window(app: str):
-    want = norm(app)
-    win = find_window(lambda exe, title: want in norm(title) or want.replace(" ", "")
-                      in exe.removesuffix(".exe"), 12)
+    win = find_window(lambda exe, title: is_app(app, exe, title), 12)
     if not win:
         raise Stop(f"I could not find an open {app} window")
     return win
@@ -508,7 +625,7 @@ def do_click(job) -> dict:
 
 
 JOBS = {"selected": do_selected, "clip_file": do_clip_file, "whatsapp": do_whatsapp,
-        "claude": do_claude, "play": do_play, "type": do_type, "click": do_click}
+        "claude": do_claude, "play": do_play, "youtube": do_youtube, "open": do_open, "type": do_type, "click": do_click}
 
 
 def main() -> None:

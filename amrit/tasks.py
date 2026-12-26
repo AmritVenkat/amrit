@@ -3,9 +3,11 @@ notes and send them to Manohar on WhatsApp", "play Believer on Spotify", "give C
 prompt: ...".
 
 How a request runs:
-  1. `looks_like_task` (rules) picks out such messages. One quick-model call turns the user's
-     own words into steps from the fixed list `STEPS`; `validate` drops anything the user did
-     not say. The model never sees file names, contacts or file content.
+  1. `looks_like_task` (rules) picks out messages that may be one. It is loose on purpose: any
+     wording, typos, and corrections of the last request ("no, on youtube"). One quick-model
+     call then decides, and turns the user's own words into steps from the fixed list `STEPS`;
+     `validate` drops anything the user did not say. The model never sees file names, contacts
+     or file content.
   2. `Tasks._resolve` finds the real file and person in code. Two possible files, two people
      with that name, or no number: it asks, and the next message is the answer.
   3. Opening, copying to the clipboard and playing music happen at once. From the first step
@@ -73,16 +75,26 @@ order. Return ONLY JSON: {{"steps": [{{"do": str, ...}}]}}. Allowed steps:
 - {{"do": "open_file", "file": str}}
 - {{"do": "copy_file", "file": str, "to": str}} "to" is a folder, or "" when no folder is named
 - {{"do": "send", "to": person, "via": "whatsapp" | "gmail" | "any", "file": str, "text": str}}
-- {{"do": "play", "query": song, artist or playlist, "on": "spotify" | "youtube"}} spotify unless they say youtube; query "" for "some songs"
+- {{"do": "play", "query": song, artist or playlist, "on": "spotify" | "youtube" | ""}} "on" is "" when they name neither; query "" only for "some songs" with no name
 - {{"do": "ask_claude", "prompt": str}} give a prompt to Claude
 - {{"do": "type", "app": str, "text": str}}
 - {{"do": "click", "app": str, "button": str}}
 "file" is the user's own words for the file ("os notes pdf"); use "it" when they only say
 "the file", "this" or "it"; use "latest" plus the folder for "my last download". "file" is ""
 when no file is sent. "text" is the message to send, "" if they gave none. Copy names, messages
-and prompts from the user's words; fix only obvious typos in app names and songs. Never add a
-step they did not ask for. Use {{"steps": []}} for questions, reminders, calendar, tasks, drafts,
-timers, volume, and anything not on the list."""
+and prompts from the user's words. People type fast: read through typos ("youtueb", "spoity",
+"dowloads", "whatsap") and give the real app, site, folder or service name. The wording does not
+matter ("in youtube", "on youtube", "i asked you to ..."), only what they want done now. Never
+add a step they did not ask for. Use {{"steps": []}} for questions about how something works,
+reminders, calendar, tasks, drafts, timers, volume, pause or next song, and anything not on the
+list.{before}"""
+BEFORE = """
+
+Just before this, the user asked: {asked}
+What was done: {did}
+If the new message corrects, repeats or completes that request ("no, on youtube", "i said gmail",
+"the other song", "again"), return the full corrected steps, taking the missing parts from the
+earlier words. If it is about something else, ignore the earlier request."""
 
 # ---- does it look like one? ---------------------------------------------------
 
@@ -117,15 +129,54 @@ CLAUDE_PROMPT = re.compile(
     r"|(?:give|send|paste|type|put|enter)\s+(?:" + _CLAUDE + r"|it)?\s*(?:this|the|a|my|following)*\s*"
     r"prompt\s*(?:(?:to|in|into|on)\s+" + _CLAUDE + r")?\s*[:,-]?)\s*(?P<p>\S.*)$", re.I | re.S)
 _TOKEN = re.compile(r"\w+")
+_ANOTHER = {"another", "other", "different", "new", "else", "next"}
 _ANY_SONG = {"some", "song", "songs", "music", "any", "a", "few", "my", "liked", "good", "of"}
 
 
-def looks_like_task(text: str) -> bool:
+_VERBS = ("open", "opn", "snd", "ply", "launch", "play", "send", "share", "forward", "copy", "type", "write", "paste",
+          "click", "press", "search", "give", "message", "start", "show", "put", "msg", "text",
+          "tell", "ping", "shoot", "drop")
+_SERVICES = {"youtube": ("youtube", "yt"), "spotify": ("spotify",),
+             "whatsapp": ("whatsapp", "wa", "watsapp"), "gmail": ("gmail", "mail", "email"),
+             "claude": ("claude",)}
+_PLACES = ("explorer", "notepad", "chrome", "browser", "downloads", "desktop", "folder")
+_FIX = re.compile(r"\b(?:no|not|wrong|worng|instead|again|other|another|i (?:asked|said|meant|told|want)|"
+                  r"you (?:opened|played|sent)|should(?:'ve| have)?|same)\b", re.I)
+# whatever else they say, these belong to other parts of Akshaya or mean "don't"
+_ELSEWHERE = re.compile(
+    r"^\W*" + _POLITE + r"(?:remind me|draft|schedule|summari[sz]e)\b"
+    r"|\b(?:to|in|into) (?:my |the )?(?:inbox|calendar|to-?do(?: list)?|google tasks|vault|telegram)\b"
+    r"|\b(?:don'?t|do not|never|not yet)\s+(?:open|play|copy|send|share|type|click|press|mail|"
+    r"message|whatsapp|give|ask)\b", re.I)
+
+
+def _near(word: str, names, cutoff: float = 0.8) -> bool:
+    return word in names or (len(word) > 3 and bool(
+        difflib.get_close_matches(word, [n for n in names if len(n) > 3], 1, cutoff)))
+
+
+def services_in(text: str) -> list[str]:
+    """Which services the words name, typos included ("youtueb", "spoity", "whatsap")."""
+    toks = _TOKEN.findall(re.sub(r"\b(you|what'?s|g) (tube|app|mail)\b", r"\1\2", text.lower())
+                          .replace("'", "").replace("e-mail", "email"))
+    return [s for s, names in _SERVICES.items() if any(_near(t, names, 0.75) for t in toks)]
+
+
+def looks_like_task(text: str, recent: bool = False) -> bool:
+    """`recent`: a task ran a moment ago, so this may be a correction of it."""
     if len(text) > MAX_PROMPT:
         return False
     if claude_prompt(text):
         return True
-    return len(text) <= 1500 and not _NOT_TASK.search(text) and bool(TASK_LIKE.search(text))
+    if len(text) > 1500 or _ELSEWHERE.search(text):
+        return False
+    if not _NOT_TASK.search(text) and TASK_LIKE.search(text):
+        return True
+    toks = _tokens(text)
+    verb = any(_near(t, _VERBS) for t in toks)
+    named = bool(services_in(text)) or any(_near(t, _PLACES) for t in toks)
+    return (verb and named) or (recent and len(text) <= 300
+                                and (verb or named or bool(_FIX.search(text))))
 
 
 def claude_prompt(text: str) -> str | None:
@@ -153,9 +204,20 @@ def _said(value: str, text: str, share: float = 1.0) -> bool:
     return hits >= share * len(want)
 
 
-def validate(obj, text: str) -> list[dict]:
+def _service(text: str, before: str, choices: tuple[str, ...]) -> str | None:
+    """The one service the user named, newest words first; "" when they named several, None
+    when they named none."""
+    for words in (text, before):
+        said = [s for s in services_in(words) if s in choices]
+        if said:
+            return said[0] if len(said) == 1 else ""
+    return None
+
+
+def validate(obj, text: str, before: str = "") -> list[dict]:
     """Clean steps from the model's JSON. One odd step makes the whole list empty: half of
-    what was asked is worse than asking again."""
+    what was asked is worse than asking again. `before` is the request being corrected."""
+    now, text = text, f"{before}\n{text}" if before else text
     steps = obj.get("steps") if isinstance(obj, dict) else None
     if not isinstance(steps, list) or not 0 < len(steps) <= MAX_STEPS:
         return []
@@ -190,10 +252,7 @@ def validate(obj, text: str) -> list[dict]:
         if do == "send":
             if not _said(step["to"], text):
                 return []
-            via = f.get("via", "any").lower()
-            said = [v for v, pat in (("whatsapp", r"what'?s ?app|\bwa\b"),
-                                     ("gmail", r"\bg?-?mail|\be-?mail")) if re.search(pat, text, re.I)]
-            step["via"] = said[0] if len(said) == 1 else "any" if not said or len(said) == 2 else via
+            step["via"] = _service(now, before, ("whatsapp", "gmail")) or "any"
             step["file"], step["text"] = f.get("file", ""), f.get("text", "")
             if step["text"] and not _said(step["text"], text, 0.7):
                 return []
@@ -201,11 +260,19 @@ def validate(obj, text: str) -> list[dict]:
                 return []
         if do == "play":
             step["query"] = f.get("query", "")
-            step["on"] = "youtube" if re.search(r"\byou ?tube\b", text, re.I) else "spotify"
-            if all(w in _ANY_SONG for w in _tokens(step["query"])):
-                step["query"] = ""
+            named = _service(now, before, ("spotify", "youtube"))
+            model = f.get("on", "").lower()
+            # "not spotify, youtube" names both: there the model's reading decides
+            step["on"] = named or (model if named == "" and model in ("spotify", "youtube") else "")
+            words = [w for w in _tokens(step["query"]) if not _near(w, ("spotify", "youtube"), 0.75)]
+            step["query"] = "" if all(w in _ANY_SONG for w in words) else " ".join(
+                w for w in step["query"].split() if not _near(w.lower(), ("spotify", "youtube"), 0.75))
             if step["query"] and not _said(step["query"], text, 0.5):
                 return []
+            # no name found: only "play some songs" means any song, the rest is asked about
+            step["any"] = not step["query"] and bool(re.search(
+                r"\b(?:some|any|my|liked|few)\b[^,.]{0,20}\b(?:so\w{0,2}gs?|gsams?|music|playlists?|tracks?|"
+                r"\w*ong\w*|gsam)\b", text, re.I))
         if do in ("ask_claude", "type") and not _said(step["prompt" if do == "ask_claude" else "text"],
                                                       text, 0.7):
             return []
@@ -266,18 +333,28 @@ class Machine:
                 raise TaskError("I could not read the list of installed apps") from e
         return self._apps
 
-    def launch(self, app_id: str) -> None:
-        subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{app_id}"])
+    # each of these also brings what it opened to the front, over Akshaya's own window
+    def launch(self, app_id: str, name: str = "") -> None:
+        self.ui("open", 30, kind="app", target=app_id, name=name)
 
     def show(self, path: Path) -> None:
         """A folder, or the folder of a file with the file picked."""
-        if path.is_dir():
-            os.startfile(str(path))
-        else:
-            subprocess.Popen(f'explorer.exe /select,"{path}"')
+        folder = path if path.is_dir() else path.parent
+        self.ui("open", 30, kind="path" if path.is_dir() else "select", target=str(path),
+                name=folder.name)
 
-    def open(self, target: str) -> None:
-        os.startfile(target)
+    def open(self, target: str, name: str = "") -> None:
+        self.ui("open", 30, kind="path", target=target, name=name)
+
+    def find_video(self, query: str, skip: list[str] = ()) -> tuple[str, str] | None:
+        """(id, title) of YouTube's first video for these words, skipping ads, shorts and `skip`."""
+        import httpx
+
+        r = httpx.get("https://www.youtube.com/results", params={"search_query": query},
+                      headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140",
+                               "Accept-Language": "en"}, cookies={"SOCS": "CAI"},
+                      timeout=12, follow_redirects=True)
+        return first_video(r.text, skip)
 
     def has_link(self, scheme: str) -> bool:
         import winreg
@@ -290,6 +367,15 @@ class Machine:
 
     def selected(self) -> list[str]:
         return self.ui("selected", 20)["paths"]
+
+
+_VIDEO = re.compile(r'"videoRenderer":\{"videoId":"([\w-]{11})".{0,6000}?"title":\{"runs":\[\{"text":'
+                    r'("(?:[^"\\]|\\.)*")', re.S)
+
+
+def first_video(page: str, skip=()) -> tuple[str, str] | None:
+    m = next((m for m in _VIDEO.finditer(page) if m.group(1) not in skip), None)
+    return (m.group(1), " ".join(json.loads(m.group(2)).split())) if m else None
 
 
 # ---- finding things ---------------------------------------------------------
@@ -328,10 +414,19 @@ def folder_named(where: str, roots: list[Path]) -> Path | None:
         if root.is_dir():
             for d, dirs, _ in walk(root, 4):
                 hits += [d / n for n in dirs if _tokens(n) == words]
+    if not hits and len(name) > 3:                         # "dowloads"
+        close = difflib.get_close_matches(name, [k for k in _FOLDERS if len(k) > 4], 1, 0.8)
+        return folder_named(close[0], roots) if close else None
     return min(hits, key=lambda p: len(p.parts)) if hits else None
 
 
 def find_files(query: str, roots: list[Path], limit: int = 6) -> tuple[list[Path], bool]:
+    """`_find_files`, and when nothing has those words, the same again for close spellings."""
+    found, sure = _find_files(query, roots, limit, False)
+    return (found, sure) if found else _find_files(query, roots, limit, True)
+
+
+def _find_files(query: str, roots: list[Path], limit: int, loose: bool) -> tuple[list[Path], bool]:
     """(files, sure) for the user's words, best first. Names only; nothing is opened.
     `sure` means one file is clearly the one meant."""
     words = _tokens(query)
@@ -365,7 +460,8 @@ def find_files(query: str, roots: list[Path], limit: int = 6) -> tuple[list[Path
                 toks = _tokens(re.sub(r"([a-z])([A-Z])", r"\1 \2", p.stem).replace("_", " "))
                 whole = [w for w in key if w in toks]
                 part = [w for w in key if w not in toks and len(w) >= 3
-                        and any(t.startswith(w) for t in toks)]
+                        and (any(t.startswith(w) for t in toks) or (
+                            loose and len(w) > 3 and difflib.get_close_matches(w, toks, 1, 0.75)))]
                 if len(whole) + len(part) < len(key) and low not in (exact, exact + p.suffix.lower()):
                     continue
                 rp = str(p.resolve()).lower()
@@ -429,7 +525,7 @@ def describe(step: dict) -> str:
     if do == "click":
         return f'Press "{step["button"]}" in {step["app"]}'
     if do == "play":
-        return f"Play {step['query'] or 'your liked songs'} on {step['on'].capitalize()}"
+        return f"Play {step['query'] or 'your liked songs'} on {_NAMES.get(step['on'], 'Spotify')}"
     if do == "open_site":
         return f"Open {step['site']}" + (f" and search \"{step['search']}\"" if step.get("search") else "")
     if do == "open_file":
@@ -437,6 +533,9 @@ def describe(step: dict) -> str:
     if do == "open_folder":
         return f"Open the folder {_short(step['path'])}"
     return f"Open {step['app']}"
+
+
+_NAMES = {"youtube": "YouTube", "spotify": "Spotify"}
 
 
 def card_plan(payload: dict) -> list[str]:
@@ -490,16 +589,16 @@ def perform(step: dict, m: Machine) -> str:
             if step.get("path"):          # File Explorer, on the file the rest is about
                 m.show(path)
             else:
-                m.launch(step["id"])
+                m.launch(step["id"], step["app"])
             return f"Opened {step['app']}"
         if do == "open_folder":
             m.show(path)
             return f"Opened {path.name}"
         if do == "open_file":
-            m.open(str(path))
+            m.open(str(path), path.stem)
             return f"Opened {path.name}"
         if do == "open_site":
-            m.open(step["url"])
+            m.open(step["url"], step["site"])
             return f"Opened {step['site']}" + (f" and searched {step['search']}"
                                                if step.get("search") else "")
         if do == "copy_file":
@@ -536,8 +635,17 @@ def perform(step: dict, m: Machine) -> str:
 def _play(step: dict, m: Machine) -> str:
     q = step["query"]
     if step["on"] == "youtube":
-        m.open("https://www.youtube.com/results?search_query=" + quote_plus(q or "music"))
-        return f"Opened YouTube on {q or 'music'}. Pick the video to start it"
+        try:
+            video = m.find_video(q, step.get("skip_ids", []))
+        except Exception:                  # offline, or YouTube changed its page
+            video = None
+        if not video:
+            m.open("https://www.youtube.com/results?search_query=" + quote_plus(q), "youtube")
+            return f"Opened YouTube's results for {q}, but I could not pick the video myself"
+        step["video"] = video[0]
+        got = m.ui("youtube", 60, url=f"https://www.youtube.com/watch?v={video[0]}")
+        return f"Playing {video[1]} on YouTube" if got["playing"] else \
+            f"Opened {video[1]} on YouTube, but I could not confirm it started. Press play if it is quiet"
     app = m.has_link("spotify")
     if q:
         uri = "spotify:search:" + quote(q) if app else \
@@ -547,6 +655,9 @@ def _play(step: dict, m: Machine) -> str:
     got = m.ui("play", 70, uri=uri, query=q)
     if got["playing"]:
         return f"Playing {got['playing']} on Spotify"
+    if q and got.get("why") == "missing":
+        return (f"I could not find {q} on Spotify, so I played nothing. The search is open there. "
+                "Say \"on YouTube\" to play it there")
     if got.get("why") == "pressed":
         return ("Pressed play on Spotify, but it did not start. Check that you are signed in to "
                 "Spotify there")
@@ -583,6 +694,7 @@ class Ask(Exception):
         self.text, self.take, self.options, self.private = text, take, options or [], private
 
 
+_ON_PHONE = re.compile(r"\b(?:in|on) (?:my |the )?(?:mobile|phone|cell(?:phone)?|android)\b", re.I)
 _NO = re.compile(r"^\W*(no|nope|cancel|stop|never ?mind|leave it|don'?t(?: send)?(?: it)?)\W*$", re.I)
 _YES = re.compile(r"^\W*(yes|yep|yeah|yes please|go ahead|do it|send it|yes,? send(?: it)?)\W*$", re.I)
 
@@ -593,6 +705,9 @@ class Tasks:
         self.m = Machine()
         self.roots = [expand(r) for r in daemon.cfg.file_roots]
         self._open: dict[str, dict] = {}       # trigger -> the question or card it may answer
+        self._last: dict[str, dict] = {}       # trigger -> the last request, for corrections
+        self._music: dict = {}                 # what YouTube played last, for "another song"
+        self._player = ""                      # where music last played, for "play X" alone
 
     # one laptop conversation, one for each kind of phone
     @staticmethod
@@ -614,11 +729,25 @@ class Tasks:
                 return True
         elif p and (_NO.match(text) or len(text) <= 120):
             return True
-        return contacts.parse(text) is not None or looks_like_task(text)
+        return contacts.parse(text) is not None or looks_like_task(
+            text, self._before(trigger) is not None)
+
+    def _before(self, trigger: str) -> dict | None:
+        """The request a correction would be about, while it is fresh."""
+        last = self._last.get(self._who(trigger))
+        return last if last and time.monotonic() - last["at"] <= ASK_TTL_S else None
+
+    def _note(self, trigger: str, asked: str, steps: list[dict]) -> None:
+        """Kept in memory only, and later shown to the model: the user's own words and which
+        kinds of step ran. Never a file name, number, address or reply."""
+        did = ", ".join(s["do"] + (f" on {s.get('on') or s.get('via')}"
+                                   if s.get("on") or s.get("via") else "") for s in steps)
+        self._last[self._who(trigger)] = {"asked": asked[-600:], "did": did or "nothing",
+                                          "at": time.monotonic()}
 
     async def handle(self, text: str, trigger: str, plan, emit) -> dict | None:
         """{"text", "private"} or None when the message is not a task after all.
-        `plan(text)` is the model call: it returns the parsed JSON or None."""
+        `plan(text, before)` is the model call: it returns the parsed JSON or None."""
         who = self._who(trigger)
         p = self._pending(trigger)
         if p:
@@ -650,12 +779,28 @@ class Tasks:
             bits = [contacts.show_phone(row["phone"])] if row["phone"] else []
             bits += [row["email"]] if row["email"] else []
             return _say(f"Saved {row['name']}: {', '.join(bits)}.", True)
-        if not looks_like_task(text):
+        last = self._before(trigger)
+        if not looks_like_task(text, last is not None):
             return None
         prompt = claude_prompt(text)
-        steps = [{"do": "ask_claude", "prompt": prompt}] if prompt else validate(await plan(text), text)
-        if not steps:
-            return None
+        if prompt:
+            steps = [{"do": "ask_claude", "prompt": prompt}]
+        else:
+            got = await plan(text, last)
+            asked = last["asked"] if last else ""
+            steps = validate(got, text) or (validate(got, text, asked) if last else [])
+            if not steps:
+                return None
+            if last and validate(got, text) != steps:       # it leaned on the earlier words
+                self._note(trigger, f"{asked} / {text}", steps)
+            else:
+                self._note(trigger, text, steps)
+            if _ON_PHONE.search(text):
+                return _say("I can only open and play things on the laptop, not on your phone.")
+        if last and p and "card" in p:                      # the new request replaces that card
+            card = self.d.approvals.get(p["card"])
+            if card and card["status"] == "pending" and _FIX.search(text):
+                self.d.approvals.finish(p["card"], "expired", "replaced by a corrected request")
         return await self._go(steps, trigger, emit)
 
     async def _answer_card(self, p: dict, text: str, trigger: str) -> dict | None:
@@ -710,6 +855,8 @@ class Tasks:
                     said.append(f"I did not do the other {rest} step(s)")
                 return _say(". ".join(said) + ".", _has_path(steps))
             await emit("tool_result", f"{name} ok", tool=name)
+            if s.get("video"):
+                self._music = {"query": s["query"], "ids": [*s["skip_ids"], s["video"]][-30:]}
         rest = steps[cut:]
         if not rest:
             return _say(". ".join(said) + ".", _has_path(steps))
@@ -750,6 +897,8 @@ class Tasks:
                 if not p:
                     raise TaskError(f"I can't find a folder called {s['to']}")
                 s["folder"] = str(p)
+            if do == "play":
+                self._song(s)
             if do == "open_site":
                 self._site(s)
             if do == "open_app" and not s.get("id"):
@@ -760,6 +909,28 @@ class Tasks:
             for s in steps:
                 if s["do"] == "open_app" and s.get("id") == "Microsoft.Windows.Explorer":
                     s["path"] = last
+
+    def _song(self, s: dict) -> None:
+        if s["query"] and all(w in _ANOTHER | _ANY_SONG | {"one"} for w in _tokens(s["query"])):
+            # "play another song": the next video for the same words, else ask
+            s["query"], s["any"] = "", False
+            if self._music and s["on"] in ("", "youtube"):
+                s.update(on="youtube", query=self._music["query"], skip_ids=self._music["ids"])
+        if not s["query"] and not s.get("any"):
+            def name(answer: str) -> bool:
+                if len(_tokens(answer)) > 12:
+                    return False
+                s["query"] = answer.strip()
+                return True
+
+            raise Ask("Which song or artist should I play?", name)
+        if not s["on"]:
+            s["on"] = self._player or ("spotify" if self.m.has_link("spotify") else "youtube")
+        if s["on"] == "youtube" and not s["query"]:
+            s["query"] = "popular songs mix"
+        self._player = s["on"]
+        if s["on"] == "youtube" and not s.get("skip_ids"):
+            s["skip_ids"] = []
 
     def _file(self, step: dict) -> str:
         query = step["file"]
@@ -814,7 +985,11 @@ class Tasks:
         if not hit:
             near = [k for k in by if set(want.split()) <= set(k.split())
                     and not re.search(r"\b(uninstall|help|readme|documentation|website)\b", k)]
-            near = near or difflib.get_close_matches(want, list(by), 1, 0.8)
+            near = near or difflib.get_close_matches(want, list(by), 1, 0.75)
+            site = difflib.get_close_matches(want, list(SITES), 1, 0.75)
+            if not near and site:
+                s.update(do="open_site", site=site[0], search="")
+                return self._site(s)
             if len(near) > 1:
                 opts = sorted(near, key=len)[:9]
 
@@ -837,7 +1012,9 @@ class Tasks:
     @staticmethod
     def _site(s: dict) -> None:
         name = s["site"].lower().strip()
-        known = SITES.get(re.sub(r"^(www\.)?|\.(com|org|in)$", "", name).replace("google maps", "maps"))
+        key = re.sub(r"^(www\.)?|\.(com|org|in)$", "", name).replace("google maps", "maps")
+        key = next(iter(difflib.get_close_matches(key, list(SITES), 1, 0.8)), key)
+        known = SITES.get(key)
         q = s.get("search", "")
         if known:
             s["url"] = known[1].format(q=quote_plus(q)) if q and known[1] else known[0]

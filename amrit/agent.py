@@ -55,8 +55,9 @@ Changes go through Yes/No cards: the user can
 say "organize my Downloads" (sorts loose files into folders, with a preview), "undo the last
 organize", "remind me to ..." or "add ... to my calendar". They can also ask, in one sentence, to
 open apps, copy a file, send a file or message to a person on WhatsApp or Gmail, play a song on
-Spotify, or give Claude a prompt. Never say any of that was done unless a result says so; ask them
-to say it again starting with "open", "send", "play" or "ask claude".
+Spotify, or give Claude a prompt. Never say any of that was done unless a result says so. If they
+wanted one and it was not done, say so and ask only for the piece that is missing (which song,
+who, which file). Never tell them to rephrase or to use set words.
 When the user asks about you ({bot}): your features, settings, recipes, jobs, phone, modes or
 accounts, answer only from the <data source="akshaya"> block; never guess about your own state.
 Speak as yourself ("I can ...", "you have 2 recipes"); never mention the block or where the
@@ -314,7 +315,8 @@ class Agent:
         if (self.tasks is not None and trigger in chat_actions.INTERACTIVE
                 and self.tasks.wants(user_text, trigger)):
             res = await self.tasks.handle(user_text, trigger,
-                                          lambda t: self._plan_task(t, emit), emit)
+                                          lambda t, before: self._plan_task(t, before, emit),
+                                          emit)
             if res:
                 if res["private"]:
                     self._mark_private(res["text"])
@@ -541,11 +543,13 @@ class Agent:
                                     text, self.now().date()), self.now().date())[0][:40])
         return hackathons.answer(text, items, failed, self.now().date())
 
-    async def _plan_task(self, text: str, emit) -> dict | None:
-        """One quick-model call on the user's own message: the steps they asked for."""
+    async def _plan_task(self, text: str, before: dict | None, emit) -> dict | None:
+        """One quick-model call on the user's own message (and their last request, which it may
+        correct): the steps they asked for."""
         import json as _json
 
-        msgs = [{"role": "system", "content": tasks.PROMPT.format()},
+        msgs = [{"role": "system", "content": tasks.PROMPT.format(
+                    before=tasks.BEFORE.format(**before) if before else "")},
                 {"role": "user", "content": text}]
         try:
             raw = "".join([p async for p in self.router.stream("quick", msgs, emit)])

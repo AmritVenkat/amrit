@@ -411,6 +411,9 @@ Say or type several steps in one sentence, on the laptop or from the phone:
 - `open claude and give this prompt: ...`
 - `open notepad and type buy milk`, `copy resume.pdf to desktop`
 
+The wording and spelling don't matter ("play sidsriram in youtueb"), and a follow-up like
+"no, on youtube" or "play another song" corrects or continues the last request.
+
 Opening apps and playing music happen at once. Sending, typing, pressing a button, copying into a
 folder and giving Claude a prompt wait for a Yes; the card shows the exact file, person and words.
 If two files or two people match, Akshaya asks which one. "The file" means the one selected in
