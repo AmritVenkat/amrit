@@ -342,16 +342,21 @@ def do_whatsapp(job) -> dict:
     # Only the chat for this number gets the text, so seeing it arrive proves the chat is right.
     # If it was there from the first look, it may be an old draft in the chat that was open
     # before: give the link time to change chats, then look again.
-    clear = False
+    clear, noticed = False, 0.0
 
     def ready():
-        nonlocal clear
+        nonlocal clear, noticed
         box, inputs = ui.box_is(hwnd, text)
         if box:
             return True
         clear = clear or inputs > 0
-        # its "this number isn't on WhatsApp" notice is a lone OK button
-        return ui.button(hwnd, lambda n: norm(n) == "ok")
+        # Its "this number isn't on WhatsApp" notice is a lone OK button. One left open from
+        # an earlier try looks the same, so it only counts once it has stayed for a while.
+        if ui.button(hwnd, lambda n: norm(n) == "ok"):
+            noticed = noticed or time.monotonic()
+            return time.monotonic() - noticed > 2.5
+        noticed = 0.0
+        return False
 
     wait_for(ready, 25, 0.05)
     if not clear:
