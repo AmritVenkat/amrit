@@ -4,6 +4,9 @@
   "what do my notes say about X"           an answer from the notes, naming the ones used
   "make an Obsidian note about X"          a new note in Akshaya/
 
+A new note starts with links to the related ones (`related`, no model), so Obsidian's graph
+fills in. Notes that already exist are never changed, so they get no links of their own.
+
 Laptop only: a phone gets a refusal. The clipboard is read only for a save, after the folder is
 connected and writing notes was allowed (one card, `obsidian.NOTES_KIND`). Note text is data: it
 goes into prompts inside <data> blocks, only to the local model unless [files]
@@ -146,12 +149,91 @@ def _passages(text: str) -> list[str]:
     return [p for p in out if p]
 
 
+def _plain(text: str) -> str:
+    """The note's own words: without the properties and links `obsidian.new_note` puts on top."""
+    return re.sub(r"\A---\n.*?\n---\n(?:\nRelated: \[\[.*\n)?", "", text.replace("\r\n", "\n"),
+                  flags=re.S)
+
+
+# ---- related notes ----------------------------------------------------------------
+
+MAX_LINKS = 5
+MIN_SHARED = 3              # different words two notes must share, unless one names the other
+MIN_ALIKE = 0.15            # and how alike they must be (0 to 1)
+MIN_NAMED = 0.1             # the same, when one names the other
+# too general to link notes by, as a word or as a whole title
+_COMMON = _STOP | frozenset(
+    "after all also answer back because been before between both but case common different each end "
+    "example first form get give go good if into its just like line list make many may more most must "
+    "need new no not one only other out over overview part per point same section see set should show "
+    "some step summary take than then they three time todo two up use used using value way well while "
+    "would introduction untitled day today work thing".split())
+
+
+def _keywords(text: str) -> dict[str, int]:
+    """{word: how often}, without general words, short ones and numbers."""
+    out: dict[str, int] = {}
+    for w in _WORD.findall(text.lower()):
+        if len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
+            w = w[:-1]
+        if len(w) > 2 and w not in _COMMON and not w.isdigit():
+            out[w] = out.get(w, 0) + 1
+    return out
+
+
+def _names(title: str, text: str) -> bool:
+    """Is the whole title used in the text as a phrase?"""
+    def flat(s: str) -> str:
+        return " " + " ".join(w[:-1] if len(w) > 3 and w.endswith("s") else w
+                              for w in _WORD.findall(s.lower())) + " "
+
+    return bool(_keywords(title)) and flat(title) in flat(text)
+
+
+def related(folder: Path, title: str, body: str) -> list[str]:
+    """Notes a new note should link to, best first, as paths without `.md`. Plain word
+    counting on this laptop: rare shared words count for more."""
+    synced = {obsidian.MEMORY, obsidian.CHATS, obsidian.PROJECTS}
+    new = f"{title}\n{body}"
+    others = []
+    for path, text in _read_all(Path(folder)):
+        name = path[:-3]
+        if path in synced or re.search(r"[\[\]|#^]", name) or redact(name) != name:
+            continue                      # Obsidian can't link to names with these marks
+        text = f"{name.rpartition('/')[2]}\n{_plain(text)}"
+        others.append((name, text, _keywords(text)))
+    mine = _keywords(new)
+    seen: dict[str, int] = {}
+    for words in (mine, *(o[2] for o in others)):
+        for w in words:
+            seen[w] = seen.get(w, 0) + 1
+
+    def weigh(words: dict[str, int]) -> dict[str, float]:
+        return {w: (1 + math.log(n)) * math.log((len(others) + 2) / seen[w])
+                for w, n in words.items()}
+
+    def size(v: dict[str, float]) -> float:
+        return math.sqrt(sum(x * x for x in v.values())) or 1.0
+
+    a = weigh(mine)
+    scored = []
+    for name, text, words in others:
+        b, shared = weigh(words), mine.keys() & words.keys()
+        alike = sum(a[w] * b[w] for w in shared) / (size(a) * size(b))
+        named = _names(name.rpartition("/")[2], new) or _names(title, text)
+        # one common word ("Template") may be used in passing: the texts must agree a little
+        named = named and (alike >= MIN_NAMED or len(shared) > 1 and " " in name.rpartition("/")[2])
+        if named or len(shared) >= MIN_SHARED and alike >= MIN_ALIKE:
+            scored.append((-alike - named, name))
+    return [name for _, name in sorted(scored)[:MAX_LINKS]]
+
+
 def search(folder: Path, topic: str) -> list[dict]:
     """[{"note", "text"}], best first, within BUDGET characters. Rare words count for more."""
     terms = _terms(topic)
     notes = []
     for name, text in _read_all(Path(folder)):
-        text = re.sub(r"\A---\n.*?\n---\n", "", text.replace("\r\n", "\n"), flags=re.S)
+        text = _plain(text)
         inside, title = _hits(terms, text), _hits(terms, name)
         if inside or title:
             notes.append((name, text, inside | title, title))
@@ -239,13 +321,17 @@ class Notes:
 
     async def _write(self, sub: str, title: str, body: str, source: str, emit) -> dict:
         try:
-            path = await asyncio.to_thread(obsidian.new_note, sub, title, body, source)
+            folder = Path(obsidian.load()["path"] or "")
+            links = await asyncio.to_thread(related, folder, title, body)
+            path = await asyncio.to_thread(obsidian.new_note, sub, title, body, source, links)
         except (OSError, ValueError) as e:
             # the type only: a path in the message would put the title in the log
             await emit("tool_result", f"notes.write failed: {type(e).__name__}", ok=False)
             return {"ok": False, "text": f"The note was not written: {e}"}
         await emit("file_write", f"obsidian: added a note in {sub}", target="obsidian")
-        return {"ok": True, "text": f"Saved in Obsidian: {path}"}
+        names = ", ".join(n.rpartition("/")[2] for n in links)
+        return {"ok": True, "text": f"Saved in Obsidian: {path}"
+                                    + (f"\nLinked to: {names}" if links else "")}
 
     async def save(self, source: str, emit) -> dict:
         """The copied text as a new note. {"ok", "text", "card"?}"""

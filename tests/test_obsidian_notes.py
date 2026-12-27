@@ -402,6 +402,96 @@ def test_no_model_no_note(folder):
     assert files(folder) == [] and model.prompts == []
 
 
+# ---- links to related notes ------------------------------------------------------
+
+VAULT = {
+    "College/Paging.md": "# Paging\n\nPages, frames and the TLB. Page faults load a page from disk.",
+    "College/Deadlock.md": "Four conditions: mutual exclusion, hold and wait, no preemption, circular wait.",
+    "College/TCP handshake.md": "SYN, SYN-ACK, ACK. The client and server agree on sequence numbers.",
+    "College/Binary search.md": "Halve a sorted array each time. O(log n) comparisons.",
+    "Life/Dosa.md": "Three parts rice, one part dal. Ferment the batter overnight.",
+    "Life/Gym plan.md": "Squats on Monday, bench press on Wednesday, deadlift on Friday.",
+    "Life/Goa trip.md": "Train on Friday night, hostel near the beach, scooter for two days.",
+    "AI answers/Gemini/Rust ownership.md": "Each value has one owner. Borrowing gives references.",
+}
+ANSWERS = [
+    ("# Virtual memory\n\nThe operating system uses paging. When a page is not in a frame, a page "
+     "fault happens and it is read from disk. The TLB caches translations.", {"Paging"}),
+    ("# Borrow checker\n\nRust checks references at compile time. A value has one owner, and "
+     "borrowing must not outlive the owner.", {"Rust ownership"}),
+    ("# Interpolation search\n\nLike binary search, it needs a sorted array, but it guesses the "
+     "position from the value.", {"Binary search"}),
+    ("# Idli\n\nSoak rice and dal, grind, and ferment the batter overnight before steaming.", {"Dosa"}),
+    ("# Why three way?\n\nIn a TCP handshake both the client and the server confirm the sequence "
+     "numbers.", {"TCP handshake"}),
+    ("# Sonnets\n\nA sonnet has fourteen lines. One common form ends with a rhyming couplet, and "
+     "the turn comes near the end of the poem.", set()),
+    ("# CSS grid\n\nUse two columns for the page layout and one row for the header. Each part of "
+     "the site needs a value for the gap.", set()),
+]
+
+
+@pytest.mark.parametrize("answer,want", ANSWERS)
+def test_links_only_what_is_related(folder, answer, want):
+    folder.mkdir()
+    for name, body in VAULT.items():
+        note(folder, name, body)
+    title = answer.partition("\n")[0][2:]
+    assert {n.rpartition("/")[2] for n in on.related(folder, title, answer)} == want
+
+
+def test_a_saved_answer_links_to_related_notes_and_changes_none(folder):
+    d, model, local = setup(folder, Clip(ANSWERS[0][0]))
+    for name, body in VAULT.items():
+        note(folder, name, body)
+    before = {f: (folder / f).read_bytes() for f in files(folder)}
+    assert "Linked to: Paging" in text(say(d, SAVE))
+    got = (folder / "AI answers/ChatGPT/Virtual memory.md").read_text(encoding="utf-8")
+    assert "\n---\n\nRelated: [[College/Paging|Paging]]\n\n# Virtual memory" in got
+    assert {f: (folder / f).read_bytes() for f in before} == before
+    assert model.prompts == local.prompts == [] and "Paging" not in logged(d)
+
+
+def test_a_written_note_is_linked_too(folder):
+    d, _, local = setup(folder)
+    note(folder, "Paging.md", "Pages and frames.")
+
+    async def write(messages):
+        yield "# Memory\n\nPaging splits memory into frames."
+
+    local.stream = write
+    say(d, "make an obsidian note about memory")
+    assert "Related: [[Paging]]" in (folder / "Akshaya/Memory.md").read_text(encoding="utf-8")
+
+
+def test_never_links_synced_hidden_secret_or_unlinkable_notes(folder):
+    folder.mkdir()
+    for name in ("Memory.md", "Chat notes.md", "Projects.md", ".trash/zebra.md",
+                 "zebra password.md", "zebra #1.md", "zebra [x].md", "zebra ^a.md"):
+        note(folder, name, "zebra stripes savanna")
+    assert on.related(folder, "zebra", "zebra stripes savanna") == []
+
+
+def test_a_one_word_title_used_in_passing_is_not_a_link(folder):
+    folder.mkdir()
+    note(folder, "Template.md", "Dear Sir, I request leave for three days. Regards, name and class. "
+                                "Attach the medical certificate and the parent signature.")
+    text = ("Flask renders a template with Jinja. Routes return HTML, and the server reloads when "
+            "the code changes. Blueprints split a big app into modules with their own routes.")
+    assert on.related(folder, "Flask basics", text) == []
+
+
+def test_at_most_five_links_and_links_do_not_count_as_text(folder):
+    folder.mkdir()
+    for i in range(9):
+        note(folder, f"zebra {i}.md", "zebra stripes savanna")
+    note(folder, "Cooking.md", "---\ntitle: x\n---\n\nRelated: [[zebra 1]]\n\nBoil pasta.")
+    names = on.related(folder, "Zebra herds", "zebra stripes savanna")
+    assert len(names) == 5 and "Cooking" not in names
+    assert on.related(folder, "Pasta", "Boil pasta in salted water") == ["Cooking"]
+    assert "Cooking.md" not in {h["note"] for h in on.search(folder, "zebra")}
+
+
 # ---- the command ----------------------------------------------------------------
 
 def test_command_saves_after_a_yes(folder, capsys):

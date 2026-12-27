@@ -138,6 +138,7 @@ def disconnect() -> bool:
 def notes_plan(payload: dict) -> list[str]:
     folder = payload["path"]
     steps = [f"Add new notes under {ANSWERS}/ and {bot_name()}/ in {folder}, only when you ask",
+             "Link each new note to your related notes, by adding the links to the new note",
              "Never change or replace a note that is already there",
              "Take out API keys and passwords it recognises before saving",
              "This Yes lasts until you disconnect Obsidian or connect another folder"]
@@ -197,8 +198,9 @@ def file_name(title: str) -> str:
     return f"Note {name}" if _RESERVED.match(name) else name or "Note"
 
 
-def new_note(sub: str, title: str, body: str, source: str) -> str:
+def new_note(sub: str, title: str, body: str, source: str, links=()) -> str:
     """Write one new note in `sub` of the connected folder. Returns its path in the folder.
+    `links`: existing notes to link to, as paths without `.md`.
     ValueError when not connected, not allowed yet, or when it would land elsewhere."""
     title, body = redact(" ".join(title.split())), defuse(redact(body)).strip()
     with _lock:
@@ -217,8 +219,12 @@ def new_note(sub: str, title: str, body: str, source: str) -> str:
                 raise ValueError(f"{sub} leads outside the Obsidian folder, so I wrote nothing")
             at.mkdir(exist_ok=True)
         name = file_name(title)
+        # on top: below, an unclosed code block in the text would swallow the links
+        near = ", ".join(f"[[{p}|{p.rpartition('/')[2]}]]" if "/" in p else f"[[{p}]]"
+                         for p in links)
+        near = f"Related: {near}\n\n" if near else ""
         text = (f"---\ntitle: {json.dumps(title, ensure_ascii=False)}\n"
-                f"date: {datetime.now():%Y-%m-%dT%H:%M:%S}\nsource: {source}\n---\n\n{body}\n")
+                f"date: {datetime.now():%Y-%m-%dT%H:%M:%S}\nsource: {source}\n---\n\n{near}{body}\n")
         for n in range(1, 1000):
             path = at / (f"{name}.md" if n == 1 else f"{name} {n}.md")
             try:
