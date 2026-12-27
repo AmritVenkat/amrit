@@ -7,7 +7,9 @@
 
 mod face;
 mod gfx;
+mod orb;
 
+use orb::{Mode, Orb};
 use face::{draw_web, web_splat, Face, Rng, GOLD, SILK};
 use gfx::*;
 use serde_json::{json, Value};
@@ -121,6 +123,12 @@ pub enum Msg {
     Taught,
     /// the words so far, while the user is still speaking
     VoicePartial(String),
+    /// how loud the user is (0..1), for the animation
+    VoiceLevel(f32),
+    /// Akshaya talks (what she says) or has finished (None)
+    Speaking(Option<String>),
+    /// she was called, but nothing was asked
+    WakeNothing,
 }
 
 struct Link {
@@ -245,6 +253,7 @@ fn run(app: AppHandle, pos: (i32, i32), l: Arc<Link>) {
             hidden_until: None,
             timer_ms: 0,
             shot: None,
+            orb: None,
             opening: Some(Instant::now() + Duration::from_millis(700)),
             voice: "idle",
             voice_key: "right_ctrl".into(),
@@ -296,9 +305,12 @@ async fn watch_wake(l: Arc<Link>) {
                 "voice" => match m["state"].as_str().unwrap_or("") {
                     "listening" => send(Msg::WakeHeard),
                     "ignored" => send(Msg::WakeIgnored),
-                    "nothing" => send(Msg::Say("I'm here. Say \"Akshaya\" and what you need.".into())),
+                    "nothing" => send(Msg::WakeNothing),
+                    "speaking" => send(Msg::Speaking(Some(m["text"].as_str().unwrap_or("").to_string()))),
+                    "quiet" => send(Msg::Speaking(None)),
                     s => send(Msg::VoiceState(s.to_string())),
                 },
+                "level" => send(Msg::VoiceLevel(m["level"].as_f64().unwrap_or(0.0) as f32)),
                 "partial" => send(Msg::VoicePartial(m["text"].as_str().unwrap_or("").to_string())),
                 "transcript" => send(Msg::VoiceHeard(m["text"].as_str().unwrap_or("").to_string())),
                 "done" => send(Msg::VoiceDone(m["text"].as_str().unwrap_or("").to_string())),
@@ -310,6 +322,8 @@ async fn watch_wake(l: Arc<Link>) {
             l.hwnd.load(Ordering::SeqCst) == mine
         })
         .await;
+        send(Msg::Speaking(None)); // a turn cut off by a restart must not leave the animation up
+        send(Msg::VoiceState("idle".into()));
         tokio::time::sleep(Duration::from_secs(5)).await; // daemon restarting, or an older one
     }
 }
@@ -430,6 +444,20 @@ unsafe extern "system" fn shot_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     DefWindowProcW(hwnd, msg, wp, lp)
 }
 
+/// The assistant animation's own click-through layer; it only exists while there is one.
+struct OrbWin {
+    hwnd: HWND,
+    dib: Option<Dib>,
+    orb: Orb,
+    pos: POINT,
+    scale: f32,
+    last: Instant,
+    /// since when nothing is going on: it stays a moment, as speech follows the written answer
+    idle: Option<Instant>,
+}
+
+const ORB_LINGER: Duration = Duration::from_millis(900);
+
 fn shot_window() -> Option<HWND> {
     unsafe {
         let module = GetModuleHandleW(None).ok()?;
@@ -541,6 +569,7 @@ struct Robot {
     hidden_until: Option<Instant>,
     timer_ms: u32,
     shot: Option<Shot>,
+    orb: Option<OrbWin>,
     opening: Option<Instant>,
     /// push-to-talk: idle | pending (key down, waiting for the hold) | listening | thinking
     voice: &'static str,
@@ -837,6 +866,7 @@ impl Robot {
                     _ => {}
                 },
                 Msg::VoiceHeard(text) => {
+                    self.orb_words(&text);
                     if text.is_empty() {
                         self.voice = "idle";
                         self.say("I didn't catch that. Hold the key a bit longer.", 4.0);
@@ -845,7 +875,9 @@ impl Robot {
                     }
                 }
                 Msg::VoiceDone(text) => {
-                    self.voice = "idle";
+                    if self.voice != "speaking" {
+                        self.voice = "idle"; // her voice can be quicker than this message
+                    }
                     self.flash("happy", 2.5);
                     let short: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
                     self.say(if short.is_empty() { "Done." } else { &short }, 12.0);
@@ -873,13 +905,15 @@ impl Robot {
                     self.say("I know your voice now. Just say \"Akshaya\".", 10.0);
                 }
                 Msg::WakeHeard => {
-                    if self.voice == "idle" {
+                    if self.voice == "idle" || self.voice == "speaking" {
                         self.voice = "hearing";
+                        self.orb_words("");
                         self.say("Yes? I'm listening…", 25.0);
                     }
                 }
                 Msg::VoicePartial(text) => {
                     if self.voice == "listening" || self.voice == "hearing" {
+                        self.orb_words(&text);
                         // the newest words matter: drop from the front until it fits the chip
                         let mut shown = text;
                         let k = self.scale;
@@ -891,6 +925,28 @@ impl Robot {
                         }
                         self.say(&format!("You: {shown}"), 30.0);
                     }
+                }
+                Msg::VoiceLevel(v) => {
+                    if let Some(o) = self.orb.as_mut() {
+                        o.orb.hear(v);
+                    }
+                }
+                Msg::Speaking(Some(text)) => {
+                    // the talk key wins: she is being hushed at this moment
+                    if !matches!(self.voice, "listening" | "pending") {
+                        self.voice = "speaking";
+                        self.orb_tick();
+                        self.orb_words(&text);
+                    }
+                }
+                Msg::Speaking(None) => {
+                    if self.voice == "speaking" {
+                        self.voice = "idle";
+                    }
+                }
+                Msg::WakeNothing => {
+                    self.voice = "idle";
+                    self.say("I'm here. Say \"Akshaya\" and what you need.", 5.0);
                 }
                 Msg::WakeIgnored => {
                     self.voice = "idle";
@@ -978,6 +1034,9 @@ impl Robot {
         }
         if self.voice == "thinking" {
             return "thinking";
+        }
+        if self.voice == "speaking" {
+            return "happy";
         }
         if let Some((m, until)) = self.transient {
             if Instant::now() < until {
@@ -1338,7 +1397,7 @@ impl Robot {
 
     fn voice_key_event(&mut self, what: usize) {
         match what {
-            1 if self.voice == "idle" => {
+            1 if self.voice == "idle" || self.voice == "speaking" => {
                 if HOTKEY_MODE.load(Ordering::Relaxed) == 2 {
                     self.voice_start(); // Ctrl+Space is deliberate: start at once
                 } else {
@@ -1406,6 +1465,89 @@ impl Robot {
             }
         });
         self.kick();
+    }
+
+    // ---- the assistant animation ---------------------------------------------------------------
+
+    fn orb_words(&mut self, text: &str) {
+        self.orb_tick(); // the first words can come before the first frame
+        if let Some(o) = self.orb.as_mut() {
+            o.orb.say(text);
+        }
+    }
+
+    /// Bring the animation in line with what is going on: open it, switch it or send it away.
+    fn orb_tick(&mut self) {
+        let mode = match self.voice {
+            "listening" | "hearing" => Some(Mode::Listening),
+            "thinking" => Some(Mode::Thinking),
+            "speaking" => Some(Mode::Speaking),
+            _ => None,
+        };
+        match (mode, self.orb.as_mut()) {
+            (Some(m), Some(o)) => {
+                o.idle = None;
+                o.orb.set(m);
+            }
+            (Some(m), None) => self.orb_open(m),
+            (None, Some(o)) => {
+                if o.idle.get_or_insert_with(Instant::now).elapsed() > ORB_LINGER {
+                    o.orb.leave();
+                }
+            }
+            (None, None) => {}
+        }
+    }
+
+    /// Low in the middle of the screen the robot is on, above the taskbar.
+    fn orb_open(&mut self, mode: Mode) {
+        use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let pt = POINT { x: self.base.0 + 70, y: self.base.1 + 70 };
+        if !unsafe { GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi) }.as_bool() {
+            return;
+        }
+        let Some(hwnd) = shot_window() else { return };
+        let (work, s) = (mi.rcWork, self.scale);
+        let pos = POINT {
+            x: (work.left + work.right - (orb::W * s) as i32) / 2,
+            y: work.bottom - ((orb::H + 14.0) * s) as i32,
+        };
+        let mut orb = Orb::new(self.reduced);
+        orb.set(mode);
+        self.orb = Some(OrbWin { hwnd, dib: None, orb, pos, scale: s, last: Instant::now(), idle: None });
+        self.orb_frame();
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+    }
+
+    /// Paint one frame; when it has gone, its window and pixels go too.
+    fn orb_frame(&mut self) -> bool {
+        let Some(o) = self.orb.as_mut() else { return false };
+        let dt = o.last.elapsed().as_secs_f32();
+        o.last = Instant::now();
+        if !o.orb.step(dt) {
+            self.orb_close();
+            return false;
+        }
+        let Some(mut pm) = Pixmap::new((orb::W * o.scale) as u32, (orb::H * o.scale) as u32) else { return false };
+        {
+            let mut c = Cv::new(&mut pm, &self.fonts);
+            c.scale(o.scale, o.scale);
+            o.orb.paint(&mut c);
+        }
+        layered_present(o.hwnd, &mut o.dib, &pm, Some(o.pos));
+        true
+    }
+
+    fn orb_close(&mut self) {
+        if let Some(mut o) = self.orb.take() {
+            free_dib(&mut o.dib);
+            unsafe {
+                let _ = DestroyWindow(o.hwnd);
+            }
+        }
     }
 
     // ---- web shot ---------------------------------------------------------------------------------
@@ -1527,7 +1669,10 @@ impl Robot {
                     let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
                 }
             } else {
-                self.set_timer(1000);
+                // a hidden robot still answers when she is called
+                self.orb_tick();
+                let calling = self.orb_frame();
+                self.set_timer(if calling { 33 } else { 1000 });
                 return;
             }
         }
@@ -1562,7 +1707,9 @@ impl Robot {
             self.fire_shot();
         }
         let shooting = self.shot_frame();
-        let ms = if shooting { 16 } else if moving || self.chip.visible || self.menu.open { 33 } else if self.face.mood == "asleep" { 160 } else { 80 };
+        self.orb_tick();
+        let calling = self.orb_frame();
+        let ms = if shooting { 16 } else if calling { 33 } else if moving || self.chip.visible || self.menu.open { 33 } else if self.face.mood == "asleep" { 160 } else { 80 };
         self.set_timer(ms);
     }
 
@@ -1587,7 +1734,8 @@ impl Robot {
             c.translate(l, t);
             self.face.paint(&mut c, ROBOT, ROBOT);
             c.restore();
-            if self.chip.visible && !self.menu.open {
+            // while the animation is up it carries the words
+            if self.chip.visible && !self.menu.open && self.orb.is_none() {
                 self.paint_chip(&mut c, now);
             }
         }
@@ -1601,6 +1749,7 @@ impl Robot {
     }
 
     fn free_dib_mut(&mut self) {
+        self.orb_close();
         free_dib(&mut self.dib);
         if let Some(s) = self.shot.as_mut() {
             free_dib(&mut s.dib);
@@ -1762,6 +1911,35 @@ impl Robot {
 #[cfg(test)]
 mod bench {
     use super::*;
+
+    /// One frame of the assistant animation, drawn and handed to a real (far off screen) window.
+    #[test]
+    #[ignore]
+    fn orb_cost() {
+        let fonts = Fonts::load();
+        let hwnd = shot_window().unwrap();
+        let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+        let mut dib = None;
+        for mode in [Mode::Listening, Mode::Thinking, Mode::Speaking] {
+            let mut orb = Orb::new(false);
+            orb.set(mode);
+            orb.say("Akshaya, what's on my calendar today?");
+            let n = 300;
+            let t = Instant::now();
+            for _ in 0..n {
+                orb.hear(0.8);
+                orb.step(1.0 / 30.0);
+                let mut pm = Pixmap::new((orb::W * 1.5) as u32, (orb::H * 1.5) as u32).unwrap();
+                let mut c = Cv::new(&mut pm, &fonts);
+                c.scale(1.5, 1.5);
+                orb.paint(&mut c);
+                layered_present(hwnd, &mut dib, &pm, Some(POINT { x: -9000, y: -9000 }));
+            }
+            let ms = t.elapsed().as_secs_f64() * 1000.0 / n as f64;
+            println!("{mode:?}: {ms:.2} ms a frame, {:.0}% of a core at 30 a second", ms * 3.0);
+        }
+        free_dib(&mut dib);
+    }
 
     /// `cargo test --release paint_cost -- --nocapture --ignored`: time one robot frame.
     #[test]

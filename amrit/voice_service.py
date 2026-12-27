@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import asyncio
 import gc
+import math
 import queue
+import random
 import re
 import threading
 import time
@@ -28,6 +30,8 @@ from amrit.voice import MAX_SECONDS, MIN_SECONDS, SAMPLE_RATE, cleanup
 CONVERSATION_S = 600      # follow-ups within this long share one conversation
 MAX_HISTORY = 12
 MAX_SPOKEN = 600
+PROMPTS = ("Yes?", "I'm here.", "I'm listening.")     # only her name was said
+LEVEL_EVERY = SAMPLE_RATE // 12   # how often the animation hears how loud the voice is
 UNLOAD_CHECK_S = 30
 NO_MIC = "No microphone found"
 NEED_EXTRAS = 'Voice needs extra packages: pip install -e ".[voice]"'
@@ -117,11 +121,24 @@ class SapiSpeaker:
         self._q: queue.Queue = queue.Queue()
         self._args = (rate, voice_name)
         self._on_error = on_error
-        self.speaking = False
+        self.on_change: Callable[[bool, str], None] = lambda on, text: None
+        self._speaking = False
+        self._text = ""
         self._thread = threading.Thread(target=self._run, name="amrit-tts", daemon=True)
         self._thread.start()
 
+    @property
+    def speaking(self) -> bool:
+        return self._speaking
+
+    @speaking.setter
+    def speaking(self, on: bool) -> None:
+        was, self._speaking = self._speaking, on
+        if on or was:
+            self.on_change(on, self._text if on else "")
+
     def speak(self, text: str) -> None:
+        self._text = text
         self.speaking = True      # at once: the wake word must not hear the first syllable
         self._q.put(text)
 
@@ -148,8 +165,10 @@ class SapiSpeaker:
                 text = self._q.get(timeout=0.2 if self.speaking else None)
             except queue.Empty:
                 try:
-                    self.speaking = voice.Status.RunningState == _RUNNING
+                    talking = voice.Status.RunningState == _RUNNING
                 except Exception:
+                    talking = False
+                if not talking and self._q.empty():     # not when the next answer just came in
                     self.speaking = False
                 continue
             if text is None:
@@ -225,6 +244,9 @@ class VoiceService:
         self._history_at = 0.0
         self.on_unload: Callable[[], None] = lambda: None
         self.on_partial: Callable[[str], None] = lambda text: None
+        self.on_level: Callable[[float], None] = lambda level: None
+        self.on_speaking: Callable[[bool, str], None] = lambda on, text: None
+        self._loud, self._since = 0.0, 0
         self.live = LiveText(lambda text: self.on_partial(text), log_error)
 
     # ---- recording -------------------------------------------------------
@@ -236,6 +258,18 @@ class VoiceService:
     @property
     def speaking(self) -> bool:
         return bool(getattr(self._speaker, "speaking", False))
+
+    def heard(self, block) -> None:
+        """Sound of the user talking: for the live words and the animation. Any thread."""
+        self.live.feed(block)
+        if not len(block):
+            return
+        self._loud = max(self._loud, float((block * block).mean()) ** 0.5)
+        self._since += len(block)
+        if self._since >= LEVEL_EVERY:
+            db = 20 * math.log10(max(self._loud, 1e-6))
+            self._loud, self._since = 0.0, 0
+            self.on_level(round(min(1.0, max(0.0, (db + 50) / 35)), 2))
 
     async def start(self, send) -> None:
         async with self._lock:
@@ -255,7 +289,7 @@ class VoiceService:
                     block = indata[:left[0], 0].copy()
                     left[0] -= len(block)
                     chunks.append(block)
-                    self.live.feed(block)
+                    self.heard(block)
 
             self.live.begin()
             try:
@@ -415,9 +449,16 @@ class VoiceService:
             if self._speaker is None:
                 self._speaker = make_speaker(self.cfg.voice_rate, self.cfg.voice_name,
                                              self._speaker_failed)
+                self._speaker.on_change = lambda on, text: self.on_speaking(on, text)
             self._speaker.speak(spoken)
         except Exception as e:
             self._speaker_failed(e)
+
+    def prompt(self) -> bool:
+        """Only the name was said: answer it. False when speaking is switched off."""
+        if self.cfg.voice_speak:
+            self._speak(random.choice(PROMPTS))
+        return self.cfg.voice_speak
 
     def _speaker_failed(self, e: Exception) -> None:
         self._log_error(f"voice: speaking: {type(e).__name__}")

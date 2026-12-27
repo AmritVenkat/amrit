@@ -46,9 +46,11 @@ class LiveText:
         self._rec = None
         self._lock = threading.Lock()
         self._q: queue.Queue | None = None      # the running session's sound
+        self.text = ""                          # what it has made of it so far
 
     def begin(self, blocks=(), called: bool = False) -> None:
         self.end()
+        self.text = ""
         if not wake.models_ready():
             return
         q: queue.Queue = queue.Queue()
@@ -56,6 +58,10 @@ class LiveText:
             q.put(b)
         self._q = q
         threading.Thread(target=self._run, args=(q, called), name="amrit-live", daemon=True).start()
+
+    @property
+    def running(self) -> bool:
+        return self._q is not None
 
     def feed(self, block) -> None:
         q = self._q
@@ -84,7 +90,7 @@ class LiveText:
                         rec.decode_stream(stream)
                     text = tidy(rec.get_result(stream), called)
                     if text and text != shown and q is self._q:
-                        shown = text
+                        self.text = shown = text
                         self._tell(text)
         except ImportError:
             pass

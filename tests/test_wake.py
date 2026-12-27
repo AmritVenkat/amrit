@@ -16,6 +16,7 @@ import pytest
 from amrit import chat_actions, cli_robot, client, config, live, wake
 from amrit.daemon import Daemon
 from amrit.remote import REMOTE_ALLOWED
+from amrit.voice_service import PROMPTS
 from tests.test_voice_service import fakes, run  # noqa: F401  (fixture)
 
 LOUD = np.full(wake.BLOCK, 0.2, "float32")
@@ -72,6 +73,69 @@ def test_a_command_already_over_when_the_name_is_recognised_is_kept():
     e, got = ear()
     feed(e, (SOFT, 30), (NAME, 1), (SOFT, wake.WAIT_FOR_SPEECH))
     assert len(got.requests) == 1
+
+
+def name_only(said="name", answers=True):
+    """An ear whose owner says only the name; `talk` is Akshaya's own voice."""
+    got = SimpleNamespace(requests=[], asked=0, talk=False, key=False, listens=0, quiet=0, paused=0)
+
+    def on_pause(blocks):
+        got.paused += 1
+        return said
+
+    def on_name():
+        got.asked += 1
+        got.talk = answers
+        return answers
+
+    e = wake.Ear(FakeSpotter(), lambda: got.talk or got.key, lambda b: True, got.requests.append,
+                 lambda why: None, on_pause=on_pause, on_name=on_name,
+                 talking=lambda: got.talk and not got.key,
+                 on_listen=lambda: setattr(got, "listens", got.listens + 1),
+                 on_quiet=lambda: setattr(got, "quiet", got.quiet + 1))
+    feed(e, (SOFT, 30), (NAME, 1), (SOFT, wake.PAUSE))
+    return e, got
+
+
+def test_only_the_name_is_answered_and_then_she_listens():
+    e, got = name_only()
+    assert got.asked == 1 and not got.requests
+    feed(e, (LOUD, 9))              # her own "Yes?" in the microphone is never kept
+    got.talk = False
+    feed(e, (LOUD, wake.ECHO), (SOFT, 3), (LOUD, 10), (SOFT, wake.END_SILENCE))
+    assert got.listens == 1 and got.asked == 1 and len(got.requests) == 1
+    audio = got.requests[0]
+    assert np.isclose(audio, 0.2).sum() == 10 * wake.BLOCK and np.isclose(audio, 0.3).any()
+
+
+def test_after_yes_nothing_more_is_said():
+    e, got = name_only()
+    got.talk = False
+    feed(e, (SOFT, wake.ECHO + wake.WAIT_FOR_SPEECH))
+    assert got.quiet == 1 and not got.requests and got.asked == 1
+    feed(e, (NAME, 1))              # and she can be called again
+    assert e._request is not None
+
+
+def test_the_talk_key_wins_over_her_yes():
+    e, got = name_only()
+    got.key = True
+    feed(e, (LOUD, 5))
+    got.key = got.talk = False
+    feed(e, (SOFT, 60))
+    assert not got.requests and not got.listens and not got.quiet
+
+
+def test_a_short_command_is_handed_on_without_the_long_wait():
+    e, got = name_only(said="request")
+    assert len(got.requests) == 1 and not got.asked
+
+
+def test_unsure_what_was_said_waits_as_before():
+    e, got = name_only(said="")
+    assert not got.requests and got.paused == 1
+    feed(e, (SOFT, wake.WAIT_FOR_SPEECH - wake.PAUSE))
+    assert len(got.requests) == 1 and got.paused == 1
 
 
 def test_a_request_is_cut_at_the_limit():
@@ -289,7 +353,7 @@ def test_my_voice_gets_an_answer(hands):
         assert (await client.call("wake_set", {"on": True}))["on"] is True
         assert config.load().wake_enabled
         seen = await one_turn(hands, *ASK)
-        states = [m.get("state") or m["type"] for m in seen if m["type"] != "partial"]
+        states = [m.get("state") or m["type"] for m in seen if m["type"] not in ("partial", "level")]
         assert states[0] == "wake" and states[1:3] == ["listening", "thinking"]
         assert next(m for m in seen if m["type"] == "transcript")["text"] == "What is the plan?"
         assert "chunk" not in states and states[-1] == "done"
@@ -376,8 +440,79 @@ def test_only_the_name_asks_nothing(hands):
 
     async def fn(d):
         await client.call("wake_set", {"on": True})
-        await one_turn(hands, *ASK, until=("nothing",))
+        seen = await one_turn(hands, *ASK, (SOFT, wake.WAIT_FOR_SPEECH + 30), until=("nothing",))
+        states = [m["state"] for m in seen if m["type"] == "voice"]
+        assert states == ["listening", "thinking", "listening", "nothing"]
+        assert len(hands.fakes.speaker.said) == 1 and hands.fakes.speaker.said[0] in PROMPTS
         assert not hands.fakes.model.seen
+
+    run(hands.fakes, fn)
+
+
+CALL = ((SOFT, 20), (NAME, 2), (SOFT, 40))       # "Akshaya." and then she is waited for
+
+
+def test_calling_her_gets_a_yes_and_then_the_request_is_answered(hands):
+    hands.fakes.whisper.text = "What is the plan?"
+
+    async def fn(d):
+        await client.call("wake_set", {"on": True})
+        seen = await one_turn(hands, *CALL, (LOUD, 10), (SOFT, 15))
+        assert hands.fakes.speaker.said[0] in PROMPTS and len(hands.fakes.speaker.said) == 2
+        assert len(hands.fakes.whisper.samples) == 1        # the name itself never needed Whisper
+        assert [m["text"] for m in seen if m["type"] == "transcript"] == ["What is the plan?"]
+
+    run(hands.fakes, fn)
+
+
+def test_a_stranger_calling_her_hears_nothing(hands):
+    hands.voice.who = OTHER
+
+    async def fn(d):
+        await client.call("wake_set", {"on": True})
+        await one_turn(hands, *CALL, (SOFT, 20), until=("ignored",))
+        assert not hands.fakes.speaker.said and not hands.fakes.whisper.samples
+
+    run(hands.fakes, fn)
+
+
+def test_a_yes_does_not_let_a_doubtful_voice_ask(hands):
+    """0.4 is enough for "Yes?" to the bare name (limit 0.5), never for the request."""
+    hands.voice.who = np.array([0.4, 0.9165], "float32")
+
+    async def fn(d):
+        await client.call("wake_set", {"on": True})
+        await one_turn(hands, *CALL, (LOUD, 10), (SOFT, 15), until=("ignored",))
+        assert len(hands.fakes.speaker.said) == 1
+        assert not hands.fakes.whisper.samples and not hands.fakes.model.seen
+
+    run(hands.fakes, fn)
+
+
+def test_no_spoken_yes_when_speaking_is_off(hands):
+    async def fn(d):
+        d.cfg.voice_speak = False
+        await client.call("wake_set", {"on": True})
+        seen = await one_turn(hands, *CALL, (LOUD, 8), (SOFT, 15))
+        assert not hands.fakes.speaker.said and seen[-1]["type"] == "done"
+
+    run(hands.fakes, fn)
+
+
+def test_the_animation_hears_how_loud_i_am_and_when_she_speaks(hands):
+    async def fn(d):
+        await client.call("wake_set", {"on": True})
+        seen = await one_turn(hands, *ASK)
+        levels = [m["level"] for m in seen if m["type"] == "level"]
+        assert levels and all(0 <= v <= 1 for v in levels) and max(levels) > 0.8 and min(levels) < 0.2
+        seen.clear()
+        task = asyncio.create_task(follow(("quiet",), seen))
+        while not seen:
+            await asyncio.sleep(0.01)
+        d.voice._speaker.on_change(True, "Hello.")
+        d.voice._speaker.on_change(False, "")
+        await asyncio.wait_for(task, 5)
+        assert {"type": "voice", "state": "speaking", "text": "Hello."} in seen
 
     run(hands.fakes, fn)
 

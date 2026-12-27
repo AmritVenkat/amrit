@@ -17,11 +17,24 @@ session, use a normal terminal: the desktop app sees a private copy of the regis
 The robot's menu has the same switch (Hands-free / Stop listening). Saying or typing "stop
 listening" works too, also from the phone; switching it on only works at the laptop.
 
+## What you see and hear
+
+An animation opens low in the middle of the screen when she hears her name or you hold the talk key:
+a red crystal in a dark lattice. It opens with your voice, closes and spins while she thinks, and
+pulses while she speaks. Your words and the start of her answer show below it. Clicks go through it.
+It exists only during a turn, so it costs nothing the rest of the time.
+
+Say only "Akshaya" and she answers "Yes?" (or "I'm here.") and waits about 4 seconds for the request.
+The bare name is short, so it needs a slightly lower voice match (`NAME_SLACK`); the request that
+follows still needs the full one. Windows doesn't report how loud its voice is, so the movement while
+she speaks is a talking rhythm, not her real loudness.
+
 ## What happens to the sound
 
 1. The microphone feeds a two-second buffer in memory. A small keyword spotter searches it, only
    while there is sound.
 2. After the name, the request is recorded until about a second of silence (20 s at most).
+   The bare name gets a spoken answer first; what the microphone hears of that is dropped.
 3. It is compared with `~/.amrit/voiceprint.json`. Another voice is dropped before any text is made.
 4. Whisper turns it into text on this laptop. From there it is an ordinary voice question: the text
    goes to the chat model, which can be a cloud model unless local-only mode is on.

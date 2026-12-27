@@ -111,6 +111,8 @@ class Daemon:
         self.wake.protect = _owner_only
         self.voice.on_unload = self.wake.free_speaker_model
         self.voice.on_partial = self.wake.partial
+        self.voice.on_level = self.wake.level
+        self.voice.on_speaking = self.wake.speaking
 
     async def start(self) -> int:
         self._server = await asyncio.start_server(
