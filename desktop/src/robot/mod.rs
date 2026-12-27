@@ -1953,7 +1953,7 @@ mod bench {
             let n = 300;
             let t = Instant::now();
             for _ in 0..n {
-                orb.hear(0.8);
+                orb.hear(0.8); // the look it ships with
                 orb.step(1.0 / 30.0);
                 let mut pm = Pixmap::new((orb::W * s) as u32, (orb::H * s) as u32).unwrap();
                 let mut c = Cv::new(&mut pm, &fonts);

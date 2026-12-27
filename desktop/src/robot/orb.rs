@@ -1,7 +1,7 @@
 //! The assistant animation: what appears low in the middle of the screen while Akshaya listens,
-//! thinks and speaks. A faceted crystal burns in the middle of an angular lattice, in Akshaya's
-//! red and black: its facets open with the user's voice, close and spin while she thinks, and
-//! pulse while she talks. Only drawing and motion live here; `mod.rs` owns the window.
+//! thinks and speaks. In its middle there is no fixed thing but light: about a thousand sparks,
+//! in her red and black, that fly together when she is called and take a new form for each state.
+//! Only drawing and motion live here; `mod.rs` owns the window.
 
 use super::face::SILK;
 use super::gfx::*;
@@ -16,8 +16,6 @@ const RED: Rgb = [255.0, 46.0, 77.0];
 const HOT: Rgb = [255.0, 150.0, 164.0];
 const DEEP: Rgb = [122.0, 8.0, 30.0];
 const INK: Rgb = [9.0, 5.0, 10.0];
-const NODES: usize = 9;
-const RINGS: [f32; 4] = [50.0, 65.0, 81.0, 97.0];
 const BARS: usize = 72;
 const TEXT_W: f32 = 400.0;
 
@@ -38,7 +36,7 @@ pub struct Orb {
     t: f32,
     turn: f32,
     spin: f32,
-    gem: Vec<[V; 3]>,
+    look: Look,
     level: f32,
     heard: f32,
     words: String,
@@ -66,29 +64,57 @@ fn arc(pb: &mut PathBuilder, r: f32, from: f32, sweep: f32) {
 
 type V = [f32; 3];
 
-fn dot(a: V, b: V) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+/// What the sparks do. `Horizon` is a dark star in a burning disc.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Look {
+    Swarm,
+    Horizon,
 }
 
-/// The 20 facets of an icosahedron with corners at distance 1.
-fn gem() -> Vec<[V; 3]> {
-    let (a, b) = (0.525_731_1_f32, 0.850_650_8_f32);
-    let mut v: Vec<V> = Vec::new();
-    for (x, y) in [(a, b), (a, -b), (-a, b), (-a, -b)] {
-        v.extend([[0.0, x, y], [x, y, 0.0], [y, 0.0, x]]);
-    }
-    let near = |p: V, q: V| dot(p, q) > 0.4; // neighbours: cos 63 degrees = 0.447
-    let mut out = Vec::new();
-    for i in 0..12 {
-        for j in i + 1..12 {
-            for k in j + 1..12 {
-                if near(v[i], v[j]) && near(v[j], v[k]) && near(v[i], v[k]) {
-                    out.push([v[i], v[j], v[k]]);
-                }
+const SPARKS: usize = 1100;
+/// Half the golden angle's turn, spreads points evenly over a ball or a disc.
+const GOLDEN: f32 = 2.399_963;
+
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+/// A cheap repeatable number 0..1 for spark `i`.
+fn chance(i: usize, salt: u32) -> f32 {
+    let x = (i as u32).wrapping_mul(2_654_435_761).wrapping_add(salt.wrapping_mul(40_503)) ^ 0x9E37;
+    (x.wrapping_mul(2_246_822_519) >> 8) as f32 / (1u32 << 24) as f32
+}
+
+fn tilt(v: V, about_x: f32, about_z: f32) -> V {
+    let (s, c) = about_x.sin_cos();
+    let v = [v[0], v[1] * c - v[2] * s, v[1] * s + v[2] * c];
+    let (s, c) = about_z.sin_cos();
+    [v[0] * c - v[1] * s, v[0] * s + v[1] * c, v[2]]
+}
+
+/// Add light at a device pixel position: a soft dot that brightens what is there.
+fn spark(pm: &mut Pixmap, x: f32, y: f32, r: f32, c: Rgb, a: f32) {
+    let (w, h) = (pm.width() as i32, pm.height() as i32);
+    let reach = r * 1.9;
+    let (x0, x1) = ((x - reach).floor().max(0.0) as i32, (x + reach).ceil().min((w - 1) as f32) as i32);
+    let (y0, y1) = ((y - reach).floor().max(0.0) as i32, (y + reach).ceil().min((h - 1) as f32) as i32);
+    let data = pm.data_mut();
+    for py in y0..=y1 {
+        for px in x0..=x1 {
+            let (dx, dy) = (px as f32 - x, py as f32 - y);
+            let f = 1.0 - (dx * dx + dy * dy) / (reach * reach);
+            if f <= 0.0 {
+                continue;
             }
+            let f = a * f * f;
+            let o = ((py * w + px) * 4) as usize;
+            let up = |d: u8, v: f32| (d as f32 + v * f).min(255.0) as u8;
+            let new = [up(data[o], c[0]), up(data[o + 1], c[1]), up(data[o + 2], c[2])];
+            // premultiplied: the cover must be at least as strong as every colour
+            let cover = up(data[o + 3], 255.0).max(new[0]).max(new[1]).max(new[2]);
+            data[o..o + 4].copy_from_slice(&[new[0], new[1], new[2], cover]);
         }
     }
-    out
 }
 
 impl Orb {
@@ -101,7 +127,7 @@ impl Orb {
             t: 0.0,
             turn: 0.0,
             spin: 0.6,
-            gem: gem(),
+            look: Look::Swarm,
             level: 0.0,
             heard: 0.0,
             words: String::new(),
@@ -173,9 +199,11 @@ impl Orb {
         c.translate(C.0 * (1.0 - grow), C.1 * (1.0 - grow));
         c.scale(grow, grow);
         self.halo(c, lv, think);
-        self.lattice(c, lv, think);
-        self.core(c, lv, think);
         c.restore();
+        match self.look {
+            Look::Swarm => self.swarm(c, o),
+            Look::Horizon => self.horizon(c, o),
+        }
         self.text(c);
         c.restore();
     }
@@ -245,77 +273,115 @@ impl Orb {
         }
     }
 
-    /// Nested polygons braced into triangles. Voice shakes it, thinking pulls it in, speech
-    /// runs outward through it.
-    fn lattice(&self, c: &mut Cv, lv: f32, think: f32) {
-        let still = self.reduced;
-        let node = |k: usize, i: usize| {
-            let step = TAU / NODES as f32;
-            let a = self.turn * 0.35 + (i as f32 + 0.5 * k as f32) * step;
-            let i = (i % NODES) as f32;
-            let wave = if still { 0.0 } else { (k as f32 * 1.7 - self.t * 9.0 + i * 0.7).sin() };
-            let pull = 0.10 * think * (0.6 + 0.4 * (self.t * 3.0 + i).sin());
-            at(RINGS[k] * (1.0 - pull) + lv * 5.0 * wave, a)
-        };
-        let mut braces = PathBuilder::new();
-        for k in 0..RINGS.len() - 1 {
-            for i in 0..NODES {
-                let p = node(k, i);
-                // the next ring is turned by half a step: node i + 0 is ahead, i - 1 behind
-                for q in [node(k + 1, i), node(k + 1, i + NODES - 1)] {
-                    braces.move_to(p.0, p.1);
-                    braces.line_to(q.0, q.1);
-                }
-            }
+    fn put(&self, c: &mut Cv, v: V, r: f32, color: Rgb, a: f32) {
+        let k = c.ts.sx;
+        let near = 300.0 / (300.0 - v[2]);
+        let (x, y) = (v[0] * near, v[1] * near);
+        // they come out of the dark at the rim of the glass
+        let rim = ((148.0 - x.hypot(y)) / 40.0).clamp(0.0, 1.0);
+        if rim > 0.0 {
+            spark(c.pm, (C.0 + x) * k, (C.1 + y) * k, r * near * k, color, a * near * near * rim);
         }
-        c.stroke(braces.finish(), col(RED, 0.30 + 0.25 * lv), 0.9);
-        for k in 0..RINGS.len() {
-            let pts: Vec<P> = (0..NODES).map(|i| node(k, i)).collect();
-            // a bright band runs outward while there is a voice, inward while she thinks
-            let run = if think > 0.5 { self.t * 1.3 } else { -self.t * 1.6 };
-            let band = if still { 0.5 } else { 0.5 + 0.5 * (k as f32 * 1.4 + run * 3.0).sin() };
-            let glow = 0.38 + 0.6 * band * (0.25 + lv.max(think * 0.8));
-            c.stroke(poly(&pts, true), col(mix(RED, HOT, band * lv.max(think * 0.6)), glow), 1.2 + 0.7 * band);
-        }
-        let mut lights = PathBuilder::new();
-        for i in (0..NODES).step_by(3) {
-            for k in [1, 3] {
-                let p = node(k, i + k);
-                lights.push_circle(p.0, p.1, 1.8 + 1.2 * lv);
-            }
-        }
-        c.fill(lights.finish(), col(SILK_RGB, 0.85));
     }
 
-    /// The crystal. Its facets part to let the light out, and shut tight while she thinks.
-    fn core(&self, c: &mut Cv, lv: f32, think: f32) {
-        let beat = if self.reduced { 0.5 } else { 0.5 + 0.5 * (self.t * (2.0 + 2.5 * think)).sin() };
-        let glow = 0.42 + 0.35 * lv + 0.12 * beat;
-        let g = radial(C.0, C.1, 68.0, &[(0.0, col(RED, glow)), (0.55, col(RED, glow * 0.45)), (1.0, col(RED, 0.0))]);
-        c.fill_shader(ell(C.0, C.1, 68.0, 68.0), g);
-        let r = 31.0 - 4.0 * think + 1.0 * beat + 5.0 * lv * self.mix[2];
-        let apart = (0.07 + 0.42 * lv * self.mix[0] + 0.16 * lv * self.mix[2]) * (1.0 - think);
-        // the fire inside
-        let f = r * (0.80 + 0.35 * apart);
-        let g = radial(C.0, C.1, f, &[(0.0, col(SILK_RGB, 1.0)), (0.5, col(HOT, 0.95)), (1.0, col(RED, 0.5))]);
-        c.fill_shader(ell(C.0, C.1, f, f), g);
-        let (sy, cy) = self.spin.sin_cos();
-        let (sx, cx) = (0.45 + 0.35 * (self.spin * 0.61).sin()).sin_cos();
-        let turned = |v: V| {
-            let (x, z) = (v[0] * cy + v[2] * sy, v[2] * cy - v[0] * sy);
-            [x, v[1] * cx - z * sx, v[1] * sx + z * cx]
-        };
-        for face in &self.gem {
-            let p = face.map(turned);
-            let n = [0, 1, 2].map(|i| (p[0][i] + p[1][i] + p[2][i]) / 3.0 / 0.795); // unit normal
-            if n[2] < 0.03 {
-                continue; // looking away
+    fn heart(&self, c: &mut Cv, r: f32, a: f32) {
+        let g = radial(C.0, C.1, r, &[(0.0, col(HOT, a)), (0.2, col(RED, a * 0.7)), (0.55, col(RED, a * 0.22)), (1.0, col(RED, 0.0))]);
+        c.fill_shader(ell(C.0, C.1, r, r), g);
+    }
+
+    /// Listening: a breathing globe whose skin is the user's voice. Thinking: the globe comes
+    /// apart into three crossing orbits. Speaking: it falls open into a sea of rings she sends out.
+    fn swarm(&self, c: &mut Cv, o: f32) {
+        let [listen, think, speak] = self.mix;
+        let (t, lv) = (if self.reduced { 1.0 } else { self.t }, self.level);
+        self.heart(c, 62.0 + 26.0 * lv, 0.30 + 0.35 * lv + 0.25 * think);
+        let (sy, cy) = (self.spin * 0.6).sin_cos();
+        for i in 0..SPARKS {
+            let f = (i as f32 + 0.5) / SPARKS as f32;
+            let turn = i as f32 * GOLDEN;
+            let odd = chance(i, 1);
+            let mut p = [0.0f32; 3];
+            if listen > 0.004 {
+                let y = 1.0 - 2.0 * f;
+                let ring = (1.0 - y * y).sqrt();
+                let (x, z) = (ring * turn.cos(), ring * turn.sin());
+                let wave = (y * 7.0 + t * 6.0).sin() + (x * 6.0 - t * 5.0).sin() + (z * 8.0 + t * 7.3).sin();
+                let r = 63.0 + 2.0 * (t * 1.7).sin() + lv * 11.0 * wave;
+                let v = tilt([(x * cy + z * sy) * r, y * r, (z * cy - x * sy) * r], 0.35, 0.18);
+                p = [0, 1, 2].map(|k| p[k] + v[k] * listen);
             }
-            let pts = p.map(|q| (C.0 + r * (q[0] + n[0] * apart), C.1 + r * (q[1] + n[1] * apart)));
-            let light = dot(n, [-0.42, -0.62, 0.66]).max(0.0);
-            let tone = if light < 0.7 { mix(DEEP, RED, light / 0.7) } else { mix(RED, HOT, (light - 0.7) / 0.3 * 0.8) };
-            c.fill(poly(&pts, true), col(tone, 0.92 - 0.25 * lv));
-            c.stroke(poly(&pts, true), col(HOT, 0.55 + 0.4 * n[2]), 1.0);
+            if think > 0.004 {
+                let band = i % 3;
+                let a = f * TAU * 7.0 + self.spin * (1.5 + 0.25 * band as f32) * if band == 1 { -1.0 } else { 1.0 };
+                let thick = 3.6 * (odd - 0.5) + 5.0 * (a * 3.0 + t * 4.0).sin() * (chance(i, 2) - 0.5);
+                let r = 80.0 - 10.0 * band as f32 + thick;
+                let v = tilt([r * a.cos(), thick, r * a.sin()], 0.35 + self.spin * 0.12, band as f32 * TAU / 6.0 + 0.3);
+                p = [0, 1, 2].map(|k| p[k] + v[k] * think);
+            }
+            if speak > 0.004 {
+                let r = 94.0 * f.sqrt();
+                let a = turn + self.spin * 0.25;
+                let lift = (r * 0.17 - t * 8.0).sin() * (4.0 + 24.0 * lv) * (1.0 - 0.55 * r / 94.0);
+                let v = tilt([r * a.cos(), -lift, r * a.sin()], 0.72, 0.0);
+                p = [0, 1, 2].map(|k| p[k] + v[k] * speak);
+            }
+            // the call: they rush in from all around, the early ones first
+            let come = (o * 1.6 - odd * 0.6).clamp(0.0, 1.0);
+            let far = 1.0 + (1.0 - come) * (0.9 + chance(i, 3));
+            let swirl = (1.0 - come) * 2.2;
+            let (s, k) = swirl.sin_cos();
+            let p = [(p[0] * k - p[1] * s) * far, (p[0] * s + p[1] * k) * far, p[2]];
+            let near = ((p[2] + 90.0) / 180.0).clamp(0.0, 1.0);
+            let hot = (near * 0.75 + lv * 0.5 - 0.25 + 0.3 * odd).clamp(0.0, 1.0);
+            let color = if hot < 0.6 { mix(DEEP, RED, hot / 0.6) } else { mix(RED, SILK_RGB, (hot - 0.6) / 0.4 * 0.8) };
+            let size = lerp(0.75, 1.5, near) * if i % 41 == 0 { 1.9 } else { 1.0 };
+            self.put(c, p, size, color, (0.25 + 0.75 * near) * come * o);
+        }
+    }
+
+    /// A dark star: its disc flares with the voice, whirls inward while she thinks, and throws
+    /// rings of light outward while she speaks.
+    fn horizon(&self, c: &mut Cv, o: f32) {
+        let [_, think, speak] = self.mix;
+        let (t, lv) = (if self.reduced { 1.0 } else { self.t }, self.level);
+        let hole = 27.0 - 3.0 * think + 3.0 * lv;
+        self.heart(c, 84.0, 0.30 + 0.35 * lv);
+        let lean = 1.22 + 0.05 * (t * 0.7).sin();
+        for back in [true, false] {
+            if !back {
+                c.fill(ell(C.0, C.1, hole, hole), col([2.0, 0.0, 2.0], o));
+                c.stroke(ell(C.0, C.1, hole + 1.0, hole + 1.0), col(HOT, 0.95 * o), 1.8);
+                c.stroke(ell(C.0, C.1, hole + 4.0, hole + 4.0), col(RED, 0.45 * o), 3.0);
+            }
+            for i in 0..SPARKS {
+                let f = (i as f32 + 0.5) / SPARKS as f32;
+                let odd = chance(i, 1);
+                let r0 = hole + 9.0 + (90.0 - hole) * f.powf(1.25);
+                let r = r0 * (1.0 - 0.16 * think * (0.5 + 0.5 * (t * 3.0 + odd * 9.0).sin()));
+                let a = i as f32 * GOLDEN + self.spin * 260.0 / (r0 + 20.0);
+                let flare = lv * 20.0 * (a * 5.0 + t * 8.0).sin() * (chance(i, 2) - 0.2) * (1.0 - f);
+                let ring = speak * lv * 10.0 * (r * 0.22 - t * 9.0).sin();
+                let flat = [r * a.cos(), flare + ring + 3.0 * (odd - 0.5), r * a.sin()];
+                let v = tilt(flat, lean - std::f32::consts::FRAC_PI_2 + 0.12, -0.22);
+                if (v[2] < 0.0) != back {
+                    continue;
+                }
+                let come = (o * 1.6 - odd * 0.6).clamp(0.0, 1.0);
+                let far = 1.0 + (1.0 - come) * 1.2;
+                // the side that turns toward us burns brighter
+                let toward = 0.5 - 0.5 * a.cos();
+                let hot = (0.95 - f * 0.9 + 0.25 * toward + 0.3 * lv).clamp(0.0, 1.0);
+                let color = if hot < 0.6 { mix(DEEP, RED, hot / 0.6) } else { mix(RED, SILK_RGB, (hot - 0.6) / 0.4 * 0.85) };
+                let bright = (0.30 + 0.70 * toward) * (1.0 - 0.45 * f) * come * o;
+                self.put(c, [v[0] * far, v[1] * far, v[2]], 1.35 - 0.4 * f, color, bright);
+                // light from behind the star bends over and under it
+                if back && r0 < 62.0 {
+                    let side = if i % 3 == 0 { 1.0 } else { -1.0 };
+                    let bend = hole + 5.0 + (r0 - hole) * 0.32;
+                    let up = [bend * a.cos(), side * bend * (1.0 - a.cos() * a.cos()).sqrt(), 0.0];
+                    self.put(c, up, 1.0, color, bright * 0.75);
+                }
+            }
         }
     }
 
@@ -402,15 +468,6 @@ mod tests {
     }
 
     #[test]
-    fn the_crystal_is_closed() {
-        let g = gem();
-        assert_eq!(g.len(), 20);
-        // every facet has its opposite: nothing is missing
-        let sum: f32 = g.iter().flatten().flatten().sum();
-        assert!(sum.abs() < 1e-3);
-    }
-
-    #[test]
     fn a_louder_voice_shows() {
         let (mut a, mut b) = (Orb::new(false), Orb::new(false));
         for _ in 0..30 {
@@ -424,8 +481,9 @@ mod tests {
     #[test]
     fn nothing_touches_the_window_edge() {
         let fonts = Fonts::load();
-        for mode in [Mode::Listening, Mode::Thinking, Mode::Speaking] {
+        for (mode, look) in [Mode::Listening, Mode::Thinking, Mode::Speaking].iter().flat_map(|m| [(*m, Look::Swarm), (*m, Look::Horizon)]) {
             let mut o = Orb::new(false);
+            o.look = look;
             o.set(mode);
             o.say(&"a rather long sentence with many words in it ".repeat(9));
             for _ in 0..90 {
@@ -462,6 +520,9 @@ mod tests {
         let dir = std::env::var("ORB_FRAMES").unwrap();
         let fonts = Fonts::load();
         let mut o = Orb::new(false);
+        if std::env::var("ORB_LOOK").as_deref() == Ok("horizon") {
+            o.look = Look::Horizon;
+        }
         let mut spent = 0.0;
         let (fps, total) = (20usize, 9.6f32);
         let n = (total * fps as f32) as usize;
