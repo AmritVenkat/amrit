@@ -111,7 +111,7 @@ def windows() -> list[tuple[int, str, str]]:
     return out
 
 
-def wait_for(fn, seconds: float, every: float = 0.3):
+def wait_for(fn, seconds: float, every: float = 0.1):
     end = time.monotonic() + seconds
     while True:
         got = fn()
@@ -145,7 +145,8 @@ def focus(hwnd) -> None:
         key(VK_MENU)                      # Windows only lets the last-used app take the front
         user32.SetForegroundWindow(hwnd)
         key(VK_MENU, up=True)
-        time.sleep(0.25)
+        if wait_for(lambda: user32.GetForegroundWindow() == hwnd, 0.25, 0.02):
+            return
     if user32.GetForegroundWindow() != hwnd:
         raise Stop("Windows would not bring that app to the front")
 
@@ -272,6 +273,12 @@ class UIA:
         except Exception as e:
             raise Stop("that button could not be pressed") from e
 
+    def box_is(self, hwnd, text: str):
+        """(the input that holds exactly this text or None, how many inputs there are). A short
+        message like "hi" is part of many other drafts, so "contains" would prove nothing."""
+        boxes = self.all(hwnd, UIA_EDIT)
+        return next((b for b in boxes if norm(self.text(b)) == norm(text)), None), len(boxes)
+
     def box_with(self, hwnd, text: str):
         """The input that already holds this text: proof that the link opened the right place."""
         want = norm(text)[:300]
@@ -332,13 +339,24 @@ def do_whatsapp(job) -> dict:
         raise Stop("WhatsApp did not open")
     hwnd = win[0]
     focus(hwnd)
-    # only the chat for this number gets the text, so finding it proves the chat is right
-    def ready():
-        # its "this number isn't on WhatsApp" notice is a lone OK button
-        return ui.box_with(hwnd, text) or ui.button(hwnd, lambda n: norm(n) == "ok")
+    # Only the chat for this number gets the text, so seeing it arrive proves the chat is right.
+    # If it was there from the first look, it may be an old draft in the chat that was open
+    # before: give the link time to change chats, then look again.
+    clear = False
 
-    wait_for(ready, 25, 0.5)
-    box = ui.box_with(hwnd, text)
+    def ready():
+        nonlocal clear
+        box, inputs = ui.box_is(hwnd, text)
+        if box:
+            return True
+        clear = clear or inputs > 0
+        # its "this number isn't on WhatsApp" notice is a lone OK button
+        return ui.button(hwnd, lambda n: norm(n) == "ok")
+
+    wait_for(ready, 25, 0.05)
+    if not clear:
+        time.sleep(1.5)
+    box, _ = ui.box_is(hwnd, text)
     if not box:
         raise Stop("WhatsApp did not open a chat for that number. Check the number, and that "
                    "WhatsApp is signed in on the laptop. Nothing was sent")
@@ -356,7 +374,7 @@ def do_whatsapp(job) -> dict:
 
         clip_file(path)
         focus(hwnd)
-        if not ui.box_with(hwnd, text):
+        if not ui.box_is(hwnd, text)[0]:
             raise Stop("the chat changed while I was working. Nothing was sent")
         earlier = named()
         buttons = {norm(ui.name(b)) for b in ui.all(hwnd, UIA_BUTTON)}
@@ -377,15 +395,20 @@ def do_whatsapp(job) -> dict:
             raise Stop("WhatsApp did not show the file ready to send. Nothing was sent; the "
                        "chat is open with the file on the clipboard")
     else:
-        send = wait_for(lambda: ui.button(hwnd, is_send), 5)
+        send = wait_for(lambda: ui.button(hwnd, is_send), 5, 0.05)
         if not send:
             raise Stop("I could not find WhatsApp's Send button. The message is typed in the "
                        "chat but not sent")
     if job.get("rehearse"):
         return {"ready": True}
+
+    def gone() -> bool:                   # an unreadable page (no inputs at all) proves nothing
+        box, inputs = ui.box_is(hwnd, text)
+        return box is None and inputs > 0
+
     need_front(hwnd)
     ui.press(send)
-    if not wait_for(lambda: ui.box_with(hwnd, text) is None, 15, 0.5):
+    if not wait_for(gone, 15, 0.05):
         raise Stop("I pressed Send but WhatsApp still shows the message as not sent. Check the chat")
     return {"sent": True}
 
@@ -763,6 +786,8 @@ JOBS = {"look": do_look, "selected": do_selected, "clip_file": do_clip_file,
 def main() -> None:
     try:
         user32.SetProcessDpiAwarenessContext(_P(-4))   # real pixels on scaled screens
+        if "warm" in sys.argv:            # started ahead: do the slow part before the job arrives
+            UIA()
         job = json.loads(sys.stdin.buffer.read().decode("utf-8"))
         out = {"ok": True, **JOBS[job["job"]](job)}
     except Stop as e:

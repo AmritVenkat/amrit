@@ -27,6 +27,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from urllib.parse import quote, quote_plus
@@ -40,6 +41,7 @@ KIND = "laptop_task"             # plain "task" is a Google Task
 ASK_TTL_S = 600                 # a question or card can be answered by a short reply this long
 CARD_TTL_S = 24 * 3600          # an older card is stale: the file or the plan may have changed
 MAX_STEPS = 8
+SPARE_S = 120                   # a worker started ahead of time waits this long
 MAX_FILE = 25 * 1024 * 1024     # Gmail's limit, before encoding
 MAX_WHATSAPP = 100 * 1024 * 1024
 MAX_PROMPT = 12000              # Claude's link cuts prompts off at about 14,000 characters
@@ -189,6 +191,50 @@ def claude_prompt(text: str) -> str | None:
     return p if len(_TOKEN.findall(p)) >= 2 else None
 
 
+# "open whatsapp and send hi to kavish": read by rules alone, so no model call is waited for.
+# Only wordings with one possible reading; everything else goes to the model.
+_VIA = r"(?:\s+(?:on|in|via|through|by|using)\s+(?P<via>[\w']+(?: ?app)?))?"
+_WHO = r"(?P<to>[^\W\d_][\w.'-]*(?:\s+[^\W\d_][\w.'-]*){0,2}?)"
+_SAYING = r"\s*(?:\b(?:saying|that says|that)\b|:|,)\s*"
+_OPEN = r"^\W*" + _POLITE + r"(?:open(?: up)?\s+(?P<app>[\w']+(?: ?app)?)\s*(?:,|\band\b|\bthen\b|\s)\s*(?:and |then )*)?"
+_DIRECT = [re.compile(_OPEN + body + r"\W*$", re.I) for body in (
+    r"(?:send|text|message)\s+(?P<q>[\"“])?(?P<text>.+?)(?(q)[\"”])\s+to\s+" + _WHO + _VIA,
+    r"(?:send|drop|shoot)\s+(?:a |an )?(?:message|msg|text)\s+to\s+" + _WHO + _VIA + _SAYING + r"(?P<said>.+?)",
+    r"(?:message|msg|text|(?P<verb>whatsapp))\s+" + _WHO + _VIA + _SAYING + r"(?P<said>.+?)")]
+# "send notes to X" could be a file: without quotes the message must start like one
+_TALK = re.compile(r"^(?:hi+|hello+|hey+|hai|yo|good (?:morning|afternoon|evening|night)|gm|gn|ok(?:ay)?|"
+                   r"thanks?|thank you|sorry|bye|happy|congrats|congratulations|i|i'?m|i'?ll|we|we'?re|where|"
+                   r"when|what'?s|how|are you|can you|call me|come)\b", re.I)
+_NOT_NAME = {"and", "or", "the", "a", "my", "me", "it", "him", "her", "them", "all", "everyone",
+             "then", "to", "on", "in", "whatsapp", "gmail", "mail", "claude", "saying", "that",
+             "message", "file", "group", "with", "from", "about", "for", "is", "not"}
+_MORE = re.compile(r"\b(?:and|then|also)\s+(?:then\s+)?(?:open|play|send|copy|type|click|message|"
+                   r"mail|text|call|remind|give|ask|tell|share|forward|attach)\b|\b(?:file|pdf|photo|"
+                   r"screenshot|attach\w*|document|instead)\b", re.I)
+
+
+def direct(text: str) -> list[dict] | None:
+    """The one step of a plain "send <message> to <person>", or None: let the model read it."""
+    if len(text) > 400 or "\n" in text.strip():
+        return None
+    for i, rx in enumerate(_DIRECT):
+        m = rx.match(text)
+        if not m:
+            continue
+        g = m.groupdict()
+        words = (g.get("text") or g.get("said") or "").strip().strip("\"“”").strip()
+        named = [services_in(g[k]) for k in ("app", "via", "verb") if g.get(k)]
+        if (not words or any(n not in (["whatsapp"], ["gmail"]) for n in named)
+                or len({n[0] for n in named}) > 1
+                or any(w in _NOT_NAME for w in _tokens(g["to"])) or _MORE.search(words)
+                or (i == 0 and not g.get("q") and not _TALK.match(words))
+                or (i == 0 and re.search(r"\bto\b", words, re.I) and not g.get("q"))):
+            return None
+        return [{"do": "send", "to": g["to"], "via": named[0][0] if named else "any",
+                 "file": "", "text": words}]
+    return None
+
+
 def _tokens(s) -> list[str]:
     return _TOKEN.findall(str(s).lower())
 
@@ -304,16 +350,52 @@ class Machine:
         self._apps: list[tuple[str, str]] = []
         self._apps_at = 0.0
         self.see = lambda: False               # set by Tasks: may screen text be read?
+        self._spare: subprocess.Popen | None = None
+        self._lock = threading.Lock()
+
+    def _start(self, *args: str) -> subprocess.Popen:
+        return subprocess.Popen([sys.executable, "-m", "amrit.ui_worker", *args], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                creationflags=CREATE_NO_WINDOW,
+                                cwd=str(Path(__file__).resolve().parent.parent))
+
+    def warm(self) -> None:
+        """Start the next worker before it is needed (starting takes about a second). It ends
+        by itself after SPARE_S, so nothing stays in memory between tasks."""
+        with self._lock:
+            if self._spare and self._spare.poll() is None:
+                return
+            try:
+                self._spare = p = self._start("warm")
+            except OSError:
+                return
+        t = threading.Timer(SPARE_S, self._drop, (p,))
+        t.daemon = True
+        t.start()
+
+    def _take(self) -> subprocess.Popen | None:
+        with self._lock:
+            p, self._spare = self._spare, None
+        return p if p and p.poll() is None else None
+
+    def _drop(self, p: subprocess.Popen) -> None:
+        with self._lock:
+            if self._spare is not p:
+                return                         # in use, or already gone
+            self._spare = None
+        p.kill()
+        p.communicate()
 
     def ui(self, job: str, timeout: float = 90, **fields) -> dict:
         """One job in a short-lived `amrit.ui_worker` process."""
+        p = None
         try:
-            r = subprocess.run([sys.executable, "-m", "amrit.ui_worker"],
-                               input=json.dumps({"job": job, **fields}).encode("utf-8"),
-                               capture_output=True, timeout=timeout, creationflags=CREATE_NO_WINDOW,
-                               cwd=str(Path(__file__).resolve().parent.parent))
-            out = json.loads(r.stdout.decode("utf-8"))
+            p = self._take() or self._start()
+            raw, _ = p.communicate(json.dumps({"job": job, **fields}).encode("utf-8"), timeout)
+            out = json.loads(raw.decode("utf-8"))
         except subprocess.TimeoutExpired:
+            p.kill()
+            p.communicate()
             raise TaskError("the app did not answer in time. Check what it shows") from None
         except (OSError, ValueError) as e:
             raise TaskError("the part of me that uses apps did not start") from e
@@ -829,9 +911,14 @@ class Tasks:
         last = self._before(trigger)
         if not looks_like_task(text, last is not None):
             return None
+        self.m.warm()                          # gets ready while the words are being read
         prompt = claude_prompt(text)
+        quick = None if prompt else direct(text)
         if prompt:
             steps = [{"do": "ask_claude", "prompt": prompt}]
+        elif quick:
+            steps = quick
+            self._note(trigger, text, steps)
         else:
             got = await plan(text, last)
             asked = last["asked"] if last else ""
@@ -915,6 +1002,7 @@ class Tasks:
         cid = self.d.approvals.add(KIND, title, payload)
         await emit("approval_requested", f'"{title}"', card_id=cid)
         self._open[self._who(trigger)] = {"card": cid, "at": time.monotonic()}
+        self.m.warm()                          # so the Yes acts at once
         lines = [". ".join(said) + "."] if said else []
         lines.append(f"Waiting for your Yes (card #{cid}):")
         lines += [f"- {x}" for x in card_plan(payload)]
