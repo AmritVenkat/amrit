@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Awaitable, Callable
 
 from amrit.naming import bot_name
-from amrit import agent_bridge, organize, recipes, tasks
+from amrit import agent_bridge, obsidian, organize, recipes, tasks
 from amrit.connectors import google as gg
 
 Emit = Callable[..., Awaitable[None]]
@@ -62,6 +62,8 @@ def plan(card: dict) -> list[str]:
     if kind == recipes.KIND:
         return [f"Save it as recipe \"{p['name']}\" in ~/.amrit/recipes.json",
                 f"It will run: {p['prompt']}"]
+    if kind == obsidian.KIND:
+        return obsidian.plan(p)
     if kind == "claude_hooks":
         file = "~/.claude/settings.json"
         steps = [f"Change {file}" if p.get("exists") else f"Create {file}"]
@@ -152,6 +154,12 @@ async def execute(card: dict, home: Path, emit: Emit, idea_fn=None, machine=None
         if rec:
             done[-1] = f"saved recipe {rec['name']} (run it: akshaya recipe run {rec['name']})"
             await emit("file_write", f"recipes: saved {rec['name']}", path=str(recipes.path()))
+    elif kind == obsidian.KIND:
+        # this Yes covers the later syncs into the same folder, until `obsidian disconnect`
+        folder = await step("obsidian.connect", obsidian.connect, p["path"])
+        if folder:
+            done[-1] = f"memory now syncs with {folder}"
+            await emit("file_write", "obsidian: connected", path=str(folder))
     elif kind == "claude_hooks":
         # path and command are worked out here, never taken from the card
         added = await step("claude.hooks", agent_bridge.install_hooks)

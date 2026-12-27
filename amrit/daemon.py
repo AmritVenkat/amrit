@@ -21,7 +21,7 @@ from amrit import __version__, chat_actions, config
 from amrit.agent import Agent
 from amrit.events import EventLog
 from amrit.files import FileIndex
-from amrit import actions, agent_bridge, jobs, phone, recipes, skills, tasks
+from amrit import actions, agent_bridge, jobs, obsidian, phone, recipes, skills, tasks
 from amrit.approvals import Approvals
 from amrit.deck import Deck
 from amrit.hub import ConnectorError, Hub, brief_text
@@ -42,6 +42,7 @@ from amrit.untrusted import esc
 MAX_LINE = 16 * 1024 * 1024
 HEARTBEAT_S = 15
 JOB_TICK_S = 30
+OBSIDIAN_TICK_S = 15
 JOB_TIMEOUT_S = 900    # a stuck model must not block every later job
 
 
@@ -89,6 +90,7 @@ class Daemon:
                 " completed INTEGER)")
         self._index_lock = asyncio.Lock()
         self._job_lock = asyncio.Lock()      # jobs run one at a time
+        self._obsidian_error = ""            # the last sync problem, so it is logged once
         self._jobs_busy: set[int] = set()    # running or waiting to run
         self.token = secrets.token_urlsafe(32)
         self.started = time.time()
@@ -122,6 +124,7 @@ class Daemon:
         self._spawn(self._scheduler())
         if self.cfg.jobs_enabled:
             self._spawn(self._jobs_loop())
+        self._spawn(self._obsidian_loop())
         self._spawn(self._vault_watch())
         self._spawn(self.voice.unload_loop())
         if os.name == "nt" and self.cfg.keep_awake_plugged:
@@ -449,6 +452,8 @@ class Daemon:
             status, result = "failed", f"{type(e).__name__}: {str(e)[:200]}"
             await emit("error", f"card #{card_id} failed: {result}", ok=False)
         self.approvals.finish(card_id, status, result)
+        if card["kind"] == obsidian.KIND and status == "done":
+            await self.sync_obsidian()
         self.hub.invalidate("tasks")
         self.hub.invalidate("cal")
         return {"card": self.approvals.get(card_id), "status": status, "result": result}
@@ -1376,6 +1381,73 @@ class Daemon:
             return
         await send({"type": "memory", "facts": self.memory.facts(),
                     "summaries": self.memory.summaries(20), "kinds": list(KINDS)})
+
+    # ---- Obsidian (memory as notes, see obsidian.py) ---------------------
+
+    async def sync_obsidian(self, force: bool = True) -> dict | None:
+        """One sync pass, logged when it changed something. Problems are logged once."""
+        try:
+            res = await asyncio.to_thread(obsidian.sync, self.memory, force)
+        except (OSError, ValueError) as e:
+            why = f"obsidian: {str(e)[:200]}"
+            if why != self._obsidian_error:
+                self.log.emit("error", why, ok=False, trigger="system")
+            self._obsidian_error = why
+            return {"error": str(e)}
+        self._obsidian_error = ""
+        if res:
+            changed = [f"{res[k]} {k}" for k in ("added", "edited", "removed") if res[k]]
+            if changed:
+                self.log.emit("file_write", f"obsidian: {', '.join(changed)} from your notes",
+                              trigger="you", target="memory")
+            if res["written"]:
+                self.log.emit("file_write", f"obsidian: updated {', '.join(res['written'])}",
+                              trigger="system", target="obsidian")
+        return res
+
+    async def _obsidian_loop(self) -> None:
+        while True:
+            await self.sync_obsidian(force=False)
+            await asyncio.sleep(OBSIDIAN_TICK_S)
+
+    async def _m_obsidian(self, params, send, reader) -> None:
+        """`akshaya obsidian`. Local only (not in REMOTE_ALLOWED or the window's ALLOWED)."""
+        action = params.get("action", "status")
+        try:
+            if action == "connect":
+                folder = str(obsidian.check_folder(params.get("path", "")))
+                if obsidian.load()["path"] == folder:
+                    await send({"type": "ok", "message": f"Already connected to {folder}."})
+                    return
+                card = next((c for c in self.approvals.list("pending", 200)
+                             if c["kind"] == obsidian.KIND and c["payload"]["path"] == folder), None)
+                if card is None:
+                    title = "Keep memory in Obsidian"
+                    cid = self.approvals.add(obsidian.KIND, title, {"path": folder})
+                    self.log.emit("approval_requested", f'"{title}" → waiting for your yes/no',
+                                  card_id=cid)
+                    card = self.approvals.get(cid)
+                await send({"type": "ok", "card": card["id"], "plan": actions.plan(card),
+                            "message": f"Card #{card['id']} is in your inbox."})
+                return
+            if action == "disconnect":
+                was = obsidian.disconnect()
+                if was:
+                    self.log.emit("file_write", "obsidian: disconnected", trigger="you")
+                await send({"type": "ok", "message": "Disconnected. Your notes and memory stay."
+                            if was else "Obsidian is not connected."})
+                return
+            path = obsidian.load()["path"]
+            if action == "sync" and path:
+                res = await self.sync_obsidian()
+                if res and res.get("error"):
+                    raise ValueError(res["error"])
+                await send({"type": "ok", "path": path, "result": res, "message": "Synced."})
+                return
+            await send({"type": "ok", "path": path, "message": f"Connected to {path}."
+                        if path else "Obsidian is not connected."})
+        except (OSError, ValueError) as e:
+            await send({"type": "error", "message": str(e)})
 
     async def _m_chat_end(self, params, send, reader) -> None:
         text = await self.agent.summarize(params.get("messages") or [])

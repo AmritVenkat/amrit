@@ -893,6 +893,25 @@ def _call(method: str, params: dict | None = None) -> dict | None:
     return msg
 
 
+def obsidian_cmd(action: str, path: str) -> int:
+    params = {"action": action}
+    if action == "connect":   # relative paths mean this terminal's folder, not the daemon's
+        params["path"] = os.path.abspath(os.path.expanduser(path))
+    msg = _call("obsidian", params)
+    if msg is None:
+        return 1
+    print(msg["message"])
+    if msg.get("card"):
+        print("On Yes:")
+        for line in msg["plan"]:
+            print(f"  - {line}")
+        print(f"Answer: akshaya inbox yes {msg['card']}")
+    if res := msg.get("result"):
+        print(f"From your notes: {res['added']} added, {res['edited']} edited, "
+              f"{res['removed']} removed. Notes updated: {', '.join(res['written']) or 'none'}")
+    return 0
+
+
 def memory_cmd(action: str, args: list[str]) -> int:
     params: dict = {"action": action}
     try:
@@ -1059,6 +1078,12 @@ def build_parser() -> argparse.ArgumentParser:
     kt.add_argument("provider", nargs="?")
     kt.add_argument("label", nargs="?")
 
+    ob = sub.add_parser("obsidian", help="keep memory as notes in an Obsidian vault")
+    ob.add_argument("action", nargs="?", default="status",
+                    choices=["status", "connect", "sync", "disconnect"])
+    ob.add_argument("path", nargs="?", default="~/Documents/Amrit",
+                    help="the vault folder (connect only; default ~/Documents/Amrit)")
+
     mem = sub.add_parser("memory", help=f"view and edit what {bot_name()} knows about you")
     mem.add_argument("action", nargs="?", default="list",
                      choices=["list", "add", "edit", "remove", "forget-summary"])
@@ -1185,6 +1210,8 @@ def main(argv: list[str] | None = None) -> int:
         res = robot_dispatch(args)
     if res is not None:
         return res
+    if args.cmd == "obsidian":
+        return obsidian_cmd(args.action, args.path)
     if args.cmd == "memory":
         return memory_cmd(args.action.replace("-", "_"), args.rest)
     if args.cmd == "projects":

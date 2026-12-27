@@ -169,6 +169,21 @@ quoted from files, mail or the web), on the local model, and skips near-duplicat
 as "learned" in `akshaya memory`; remove any with `akshaya memory remove <id>`, or turn it off
 with `[memory] learn = false`. Chats that used your files or accounts are not learned from.
 
+**Obsidian**: keep that memory as notes you can read and edit.
+
+```powershell
+akshaya obsidian connect                      # default folder ~/Documents/Amrit; makes a Yes/No card
+akshaya obsidian sync                         # now, instead of within a minute
+akshaya obsidian disconnect                   # stops syncing; notes and memory both stay
+```
+
+Then in Obsidian choose *Open folder as vault* and pick that folder. `Memory.md` holds the
+facts and `Chat notes.md` the chat notes: bullets you edit or delete there change what Akshaya
+knows, and new bullets in `Memory.md` become facts. If both sides changed, the note wins.
+`Projects.md` is rebuilt by Akshaya. Chat notes made from your mail or files are left out,
+because the vault is plain text. Facts from `Memory.md` are used like any other fact, so they
+can be part of a cloud model's prompt.
+
 In chat, `remember that ...` saves a note, naming a project ("what's left in Helm?") reads
 that repo, and "where/which file" questions search your files. File contents keep the
 request on the local model unless `[files] allow_cloud_snippets = true`. When a chat ends,

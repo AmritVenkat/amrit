@@ -116,10 +116,14 @@ class Memory:
         with self._lock:
             return self._db.execute("SELECT COUNT(*) FROM facts WHERE source='auto'").fetchone()[0]
 
-    def edit_fact(self, fact_id: int, text: str) -> bool:
+    def edit_fact(self, fact_id: int, text: str, kind: str | None = None) -> bool:
+        """`kind` moves the fact to another kind; None keeps the one it has."""
+        if kind is not None and kind not in KINDS:
+            raise ValueError(f"kind must be one of: {', '.join(KINDS)}")
         with self._lock, self._db:
-            return self._db.execute("UPDATE facts SET text=?, updated=? WHERE id=?",
-                                    (redact(text.strip()), time.time(), fact_id)).rowcount > 0
+            return self._db.execute(
+                "UPDATE facts SET text=?, kind=COALESCE(?, kind), updated=? WHERE id=?",
+                (redact(text.strip()), kind, time.time(), fact_id)).rowcount > 0
 
     def remove_fact(self, fact_id: int) -> bool:
         with self._lock, self._db:
@@ -140,6 +144,11 @@ class Memory:
             rows = self._db.execute(f"SELECT * FROM summaries{where} ORDER BY id DESC LIMIT ?",
                                     (n,)).fetchall()
         return [dict(r) for r in reversed(rows)]
+
+    def edit_summary(self, sid: int, text: str) -> bool:
+        with self._lock, self._db:
+            return self._db.execute("UPDATE summaries SET text=? WHERE id=?",
+                                    (redact(text.strip())[:2000], sid)).rowcount > 0
 
     def remove_summary(self, sid: int) -> bool:
         with self._lock, self._db:

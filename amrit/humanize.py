@@ -96,6 +96,8 @@ def humanize(ev: dict) -> str:
     if t == "file_write":
         if s.startswith("skills: "):
             return "Skills: " + s[8:][:48]
+        if s.startswith("obsidian: "):
+            return "Obsidian: " + s[10:][:46]
         return "Saving " + s.split(":")[-1].strip()[:40]
     if t == "approval_requested":
         return "Made a card for you to answer"
