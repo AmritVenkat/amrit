@@ -107,6 +107,7 @@ class Daemon:
             lambda why: self.log.emit("error", why, ok=False, trigger="voice"))
         self.wake = WakeService(cfg, self.voice, self.log.emit)
         self.voice.on_unload = self.wake.free_speaker_model
+        self.voice.on_partial = self.wake.partial
 
     async def start(self) -> int:
         self._server = await asyncio.start_server(

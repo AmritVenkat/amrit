@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from amrit import chat_actions, cli_robot, client, config, wake
+from amrit import chat_actions, cli_robot, client, config, live, wake
 from amrit.daemon import Daemon
 from amrit.remote import REMOTE_ALLOWED
 from tests.test_voice_service import fakes, run  # noqa: F401  (fixture)
@@ -39,7 +39,8 @@ class FakeSpotter:
 def ear(**kw):
     got = SimpleNamespace(wakes=0, requests=[], errors=[], busy=False, allow=True)
 
-    def on_wake():
+    def on_wake(blocks):
+        assert blocks
         got.wakes += 1
         return got.allow
 
@@ -147,6 +148,15 @@ def test_strip_name(raw, rest, there):
     assert wake.strip_name(raw) == (rest, there)
 
 
+def test_talk_from_just_before_the_name_is_dropped():
+    said = "The arithmetic mean. Akshaya, play some music."
+    assert wake.strip_name(said, anywhere=True) == ("play some music.", True)
+    assert wake.strip_name(said) == (said, False)       # talk key: every word is meant
+    assert live.tidy("MEAN ORTH OXIA PLAY A", called=True) == "Akshaya, play a"
+    assert wake.strip_name("Actually, stop.", anywhere=True) == ("stop.", True)
+    assert wake.strip_name("What is it, actually?", anywhere=True)[1] is False
+
+
 def test_own_spellings_leave_out_common_words():
     heard = ["▁AND ▁ACTUALLY ▁A H", "▁AND ▁O X IA ▁AND", "▁A U X IA", "▁THE", "", "▁O X IA"]
     assert wake.own_spellings(heard) == ["▁O X IA", "▁A U X IA"]
@@ -175,6 +185,32 @@ class Voice:
         return self.who
 
 
+class Recognizer:
+    """Hears one more word with every block of sound."""
+
+    WORDS = "AND OXIA WHAT IS THE PLAN".split()
+
+    def __init__(self):
+        self.loads, self.error = 0, None
+
+    def load(self):
+        self.loads += 1
+        if self.error:
+            raise self.error
+        return self
+
+    def create_stream(self):
+        s = SimpleNamespace(n=0)
+        s.accept_waveform = lambda rate, block: setattr(s, "n", s.n + (wake.loudness(block) > 0.01))
+        return s
+
+    def is_ready(self, s):
+        return False
+
+    def get_result(self, s):
+        return " ".join(self.WORDS[:s.n])
+
+
 @pytest.fixture
 def hands(fakes, monkeypatch):  # noqa: F811
     config.ensure_home()
@@ -201,6 +237,8 @@ def hands(fakes, monkeypatch):  # noqa: F811
 
     monkeypatch.setattr(wake, "open_ear", open_ear)
     monkeypatch.setattr(wake, "load_spotter", spotter)
+    f.rec = Recognizer()
+    monkeypatch.setattr(live, "load_recognizer", f.rec.load)
     monkeypatch.setattr(wake, "load_speaker_model", lambda: f.voice)
     monkeypatch.setattr(wake, "models_ready", lambda: True)
     return f
@@ -250,7 +288,7 @@ def test_my_voice_gets_an_answer(hands):
         assert (await client.call("wake_set", {"on": True}))["on"] is True
         assert config.load().wake_enabled
         seen = await one_turn(hands, *ASK)
-        states = [m.get("state") or m["type"] for m in seen]
+        states = [m.get("state") or m["type"] for m in seen if m["type"] != "partial"]
         assert states[0] == "wake" and states[1:3] == ["listening", "thinking"]
         assert next(m for m in seen if m["type"] == "transcript")["text"] == "What is the plan?"
         assert "chunk" not in states and states[-1] == "done"
@@ -261,6 +299,62 @@ def test_my_voice_gets_an_answer(hands):
         assert not list(config.home().rglob("*.wav"))
 
     run(hands.fakes, fn)
+
+
+def test_words_show_while_speaking_then_the_better_text(hands):
+    async def fn(d):
+        await client.call("wake_set", {"on": True})
+        seen = await one_turn(hands, *ASK)
+        kinds = [m["type"] for m in seen]
+        shown = [m["text"] for m in seen if m["type"] == "partial"]
+        assert shown[0] == "Akshaya" and "Akshaya, what is the" in shown
+        assert max(i for i, k in enumerate(kinds) if k == "partial") < kinds.index("transcript")
+        logged = " ".join(e["summary"] for e in d.log.query(limit=100))
+        assert "Akshaya, what is the" not in logged     # rough text is only shown
+
+    run(hands.fakes, fn)
+
+
+def test_words_show_while_the_key_is_held(hands, monkeypatch):
+    def open_mic(cb):
+        for _ in range(6):
+            cb(LOUD.reshape(-1, 1), len(LOUD), None, None)
+        return SimpleNamespace(stop=lambda: None, close=lambda: None)
+
+    monkeypatch.setattr("amrit.voice_service.open_mic", open_mic)
+
+    async def fn(d):
+        seen = []
+        task = asyncio.create_task(follow(("partial",), seen))
+        while not seen:
+            await asyncio.sleep(0.01)
+        await client.call("voice_start")
+        await asyncio.wait_for(task, 5)
+        assert seen[-1]["text"].startswith("Akshaya")
+        await client.call("voice_cancel")
+        assert d.voice.live._q is None
+
+    run(hands.fakes, fn)
+
+
+def test_a_turn_works_without_live_text(hands):
+    hands.rec.error = RuntimeError("broken")
+
+    async def fn(d):
+        await client.call("wake_set", {"on": True})
+        seen = await one_turn(hands, *ASK)
+        assert seen[-1]["type"] == "done" and not any(m["type"] == "partial" for m in seen)
+
+    run(hands.fakes, fn)
+
+
+@pytest.mark.parametrize("raw,shown", [
+    ("AND OXIA PLAY A SONG", "Akshaya, play a song"), ("AND", ""), ("", ""),
+    ("OXIA", "Akshaya"), ("ACTUALLY I MEAN IT", "Actually I mean it"),
+    ("ANDROID IS OPEN", "Android is open"),
+])
+def test_tidy(raw, shown):
+    assert live.tidy(raw) == shown
 
 
 def test_another_voice_is_ignored_before_any_text_is_made(hands):

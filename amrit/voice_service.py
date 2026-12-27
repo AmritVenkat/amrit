@@ -22,6 +22,7 @@ import threading
 import time
 from typing import Callable
 
+from amrit.live import LiveText
 from amrit.voice import MAX_SECONDS, MIN_SECONDS, SAMPLE_RATE, cleanup
 
 CONVERSATION_S = 600      # follow-ups within this long share one conversation
@@ -223,6 +224,8 @@ class VoiceService:
         self._history: list[dict] = []
         self._history_at = 0.0
         self.on_unload: Callable[[], None] = lambda: None
+        self.on_partial: Callable[[str], None] = lambda text: None
+        self.live = LiveText(lambda text: self.on_partial(text), log_error)
 
     # ---- recording -------------------------------------------------------
 
@@ -252,13 +255,17 @@ class VoiceService:
                     block = indata[:left[0], 0].copy()
                     left[0] -= len(block)
                     chunks.append(block)
+                    self.live.feed(block)
 
+            self.live.begin()
             try:
                 self._stream = await asyncio.to_thread(open_mic, callback)
             except ImportError:
+                self.live.end()
                 await send({"type": "error", "message": NEED_EXTRAS})
                 return
             except Exception as e:
+                self.live.end()
                 self._log_error(f"voice: microphone: {type(e).__name__}")
                 await send({"type": "error", "message": NO_MIC})
                 return
@@ -269,6 +276,7 @@ class VoiceService:
 
     def _close_mic(self) -> None:
         """Release the microphone. What was recorded stays until stop or cancel."""
+        self.live.end()
         if self._limit:
             self._limit.cancel()
             self._limit = None
@@ -387,6 +395,7 @@ class VoiceService:
             self._model = None
         finally:
             self._model_lock.release()
+        self.live.free()
         self.on_unload()
         gc.collect()
         return True

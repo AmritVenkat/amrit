@@ -38,7 +38,7 @@ from amrit import config
 from amrit.voice import SAMPLE_RATE, cleanup
 
 BLOCK = SAMPLE_RATE // 10          # 100 ms
-PREROLL = 20                       # blocks kept from before the name was recognised
+PREROLL = 14                       # blocks kept from before the name was recognised
 LEAD = 5                           # blocks replayed when sound starts after silence
 HANG = 12                          # blocks the spotter keeps listening after sound stops
 END_SILENCE = 11                   # blocks of silence that end a request
@@ -181,7 +181,7 @@ def open_ear(callback):
     return stream
 
 
-def _transducer() -> dict:
+def transducer_files() -> dict:
     d = models_dir()
     return {"tokens": str(d / "tokens.txt"), "encoder": str(d / "encoder.onnx"),
             "decoder": str(d / "decoder.onnx"), "joiner": str(d / "joiner.onnx"),
@@ -208,7 +208,7 @@ class Spotter:
                 f.write("\n".join(f"{w} @akshaya" for w in words) + "\n")
             self._kws = sherpa_onnx.KeywordSpotter(
                 keywords_file=name, keywords_score=KEYWORD_SCORE,
-                keywords_threshold=KEYWORD_THRESHOLD, **_transducer())
+                keywords_threshold=KEYWORD_THRESHOLD, **transducer_files())
         finally:
             os.unlink(name)
         self.reset()
@@ -258,7 +258,7 @@ def heard_as(clips: list) -> list[str]:
     import sherpa_onnx
 
     rec = sherpa_onnx.OnlineRecognizer.from_transducer(
-        decoding_method="modified_beam_search", **_transducer())
+        decoding_method="modified_beam_search", **transducer_files())
     out = []
     for clip in clips:
         s = rec.create_stream()
@@ -310,9 +310,14 @@ def _like_name(word: str) -> bool:
             or SequenceMatcher(None, word, _NAME).ratio() >= 0.6)
 
 
-def strip_name(text: str) -> tuple[str, bool]:
-    """("Akshaya, play a song", ...) -> ("play a song", True). The flag: was the name there."""
+def strip_name(text: str, anywhere: bool = False) -> tuple[str, bool]:
+    """("Akshaya, play a song", ...) -> ("play a song", True). The flag: was the name there.
+    `anywhere`: hands-free sound can start with the end of other talk, which is dropped too."""
     words = list(_PIECE.finditer(text.lower()))
+    if anywhere:
+        for w in words:
+            if w.group() != "actually" and _like_name(w.group()):
+                return text[w.end():].lstrip(" ,.!?;:-…"), True
     for start in range(min(3, len(words))):
         if any(w.group() not in _CALL for w in words[:start]):
             break
@@ -355,13 +360,14 @@ def make_voiceprint(vectors: list) -> tuple:
 
 
 class Ear:
-    """The listening thread: blocks in, `on_wake()` at the name, `on_request(audio)` at the end
+    """The listening thread: blocks in, `on_wake(blocks so far)` at the name, `on_request(audio)` at the end
     of the sentence. Both run on this thread. A request as short as "stop" can already be over
     when the name is recognised, so the sound is always handed on, even if nothing follows."""
 
-    def __init__(self, spotter, busy: Callable[[], bool], on_wake: Callable[[], bool],
-                 on_request: Callable, log_error: Callable[[str], None]):
-        self._spotter, self._busy = spotter, busy
+    def __init__(self, spotter, busy: Callable[[], bool], on_wake: Callable[[list], bool],
+                 on_request: Callable, log_error: Callable[[str], None],
+                 on_block: Callable = lambda block: None):
+        self._spotter, self._busy, self._on_block = spotter, busy, on_block
         self._on_wake, self._on_request, self._log_error = on_wake, on_request, log_error
         self._q: queue.Queue = queue.Queue(maxsize=100)
         self._halt = threading.Event()
@@ -450,7 +456,7 @@ class Ear:
         # sound after silence: also replay the moment just before it
         blocks = list(self._ring)[-LEAD:] if was_quiet else [block]
         if any([self._spotter.feed(b) for b in blocks]):
-            if self._on_wake():
+            if self._on_wake(list(self._ring)):
                 self._request = list(self._ring)
                 self._spoke, self._silent, self._waited = False, 0, 0
             else:
@@ -458,6 +464,7 @@ class Ear:
 
     def _collect(self, block, sound: bool) -> None:
         self._request.append(block)
+        self._on_block(block)
         self._waited += 1
         self._silent = 0 if sound else self._silent + 1
         # the end of the name itself may still ring in the first two blocks
@@ -552,7 +559,8 @@ class WakeService:
         except Exception as e:
             raise WakeError(f"The wake word could not start: {type(e).__name__}")
         self.ear = Ear(spotter, self._busy, self._heard_name, self._heard_request,
-                       lambda why: self._emit("error", why, ok=False, trigger="voice"))
+                       lambda why: self._emit("error", why, ok=False, trigger="voice"),
+                       self.voice.live.feed)
         self.ear.start()
 
     def _stop_ear(self) -> None:
@@ -567,15 +575,17 @@ class WakeService:
     def _busy(self) -> bool:
         return self._pending or self.voice.listening or self.voice.speaking
 
-    def _heard_name(self) -> bool:
+    def _heard_name(self, blocks: list) -> bool:
         if laptop_locked():
             return False
+        self.voice.live.begin(blocks, called=True)
         self._loop.call_soon_threadsafe(self._tell, {"type": "voice", "state": "listening"})
         threading.Thread(target=self._warm, name="amrit-wake-warm", daemon=True).start()
         return True
 
     def _heard_request(self, audio) -> None:
         self._pending = True
+        self.voice.live.end()
         self._loop.call_soon_threadsafe(self._begin, audio)
 
     def _warm(self) -> None:
@@ -624,7 +634,7 @@ class WakeService:
                 return
 
         def text_of(raw: str) -> str:
-            return cleanup(strip_name(raw)[0])
+            return cleanup(strip_name(raw, anywhere=True)[0])
 
         await self.voice.answer_clip(audio, self._send, text_of, hotwords="Akshaya")
 
@@ -632,6 +642,11 @@ class WakeService:
         return float(self.print["vector"] @ self._speaker().embed(voiced(audio)))
 
     # ---- who shows it (the robot) ----------------------------------------------
+
+    def partial(self, text: str) -> None:
+        """Live text, from its own thread; also while the talk key is held."""
+        if self._loop and not self._loop.is_closed():
+            self._loop.call_soon_threadsafe(self._tell, {"type": "partial", "text": text})
 
     def _tell(self, msg: dict) -> None:
         for q in self._watchers:
@@ -644,6 +659,7 @@ class WakeService:
             self._tell(msg)
 
     async def watch(self, send) -> None:
+        self._loop = asyncio.get_running_loop()
         q: asyncio.Queue = asyncio.Queue()
         self._watchers.add(q)
         try:

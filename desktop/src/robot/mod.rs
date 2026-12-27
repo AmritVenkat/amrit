@@ -116,6 +116,8 @@ pub enum Msg {
     Wake(bool),
     WakeHeard,
     WakeIgnored,
+    /// the words so far, while the user is still speaking
+    VoicePartial(String),
 }
 
 struct Link {
@@ -294,8 +296,11 @@ async fn watch_wake(l: Arc<Link>) {
                     "nothing" => send(Msg::Say("Say \"Akshaya\" and your request in one go.".into())),
                     s => send(Msg::VoiceState(s.to_string())),
                 },
+                "partial" => send(Msg::VoicePartial(m["text"].as_str().unwrap_or("").to_string())),
                 "transcript" => send(Msg::VoiceHeard(m["text"].as_str().unwrap_or("").to_string())),
                 "done" => send(Msg::VoiceDone(m["text"].as_str().unwrap_or("").to_string())),
+                // an older service doesn't know wake_watch: stay quiet and ask again later
+                "error" if m["message"].as_str().is_some_and(|e| e.starts_with("unknown method")) => {}
                 "error" => send(Msg::VoiceError(m["message"].as_str().unwrap_or("Voice failed").to_string())),
                 _ => {}
             }
@@ -857,6 +862,20 @@ impl Robot {
                     if self.voice == "idle" {
                         self.voice = "hearing";
                         self.say("Yes? I'm listening…", 25.0);
+                    }
+                }
+                Msg::VoicePartial(text) => {
+                    if self.voice == "listening" || self.voice == "hearing" {
+                        // the newest words matter: drop from the front until it fits the chip
+                        let mut shown = text;
+                        let k = self.scale;
+                        while self.fonts.measure(&format!("You: …{shown}"), 12.0 * k, Font::Ui, 0.0) / k > 296.0 {
+                            match shown.split_once(' ') {
+                                Some((_, rest)) => shown = format!("…{}", rest.trim_start_matches('…')),
+                                None => break,
+                            }
+                        }
+                        self.say(&format!("You: {shown}"), 30.0);
                     }
                 }
                 Msg::WakeIgnored => {

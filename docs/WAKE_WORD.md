@@ -20,6 +20,10 @@ listening" works too, also from the phone; switching it on only works at the lap
 4. Whisper turns it into text on this laptop. From there it is an ordinary voice question: the text
    goes to the chat model, which can be a cloud model unless local-only mode is on.
 
+While you speak, with the key or hands-free, the robot shows the words as they are heard. That is a
+quick rough version from the small spotter model; Whisper's better text replaces it when you stop, and
+only that is used.
+
 Nothing is written to disk, logged or uploaded as sound. The voiceprint is a list of numbers;
 `akshaya wake forget` deletes it. It is ignored while the laptop is locked, while the talk key is
 held and while Akshaya speaks (so she can't answer herself, and "stop" can't interrupt her: press
