@@ -180,12 +180,15 @@ def parent_of(pid: int) -> int:
         kernel32.CloseHandle(snap)
 
 
-def is_front(hwnd) -> bool:
+def part_of(win, hwnd) -> bool:
     """WhatsApp's page is a separate WebView2 window, started by WhatsApp itself, and it takes
     the front when the page gets the focus. Another app's page does not count."""
-    front = user32.GetForegroundWindow()
-    return front == hwnd or bool(front) and (
-        exe_of(front) == "msedgewebview2.exe" and parent_of(pid_of(front)) == pid_of(hwnd))
+    return win == hwnd or bool(win) and (
+        exe_of(win) == "msedgewebview2.exe" and parent_of(pid_of(win)) == pid_of(hwnd))
+
+
+def is_front(hwnd) -> bool:
+    return part_of(user32.GetForegroundWindow(), hwnd)
 
 
 def need_front(hwnd) -> None:
@@ -219,7 +222,7 @@ def type_text(text: str) -> None:
 def click_at(hwnd, x: int, y: int) -> None:
     """One mouse click, only where this window is really what is under it."""
     need_front(hwnd)
-    if user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(x, y)), 2) != hwnd:
+    if not part_of(user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(x, y)), 2), hwnd):
         raise Stop("something covers that spot, so I pressed nothing")
     was = wintypes.POINT()
     user32.GetCursorPos(ctypes.byref(was))
@@ -471,20 +474,28 @@ def _results(ui: UIA, hwnd, want: str) -> tuple[bool, list[tuple[str, int]], lis
     return True, names, spots
 
 
+def whatsapp_input(ui: UIA, hwnd, search: bool):
+    """WhatsApp's search box, or the open chat's message box."""
+    try:
+        return next((e for e in ui.all(hwnd, UIA_EDIT)
+                     if ("html-input" in (e.CurrentClassName or "")) == search), None)
+    except Exception:
+        return None
+
+
+def fill_search(ui: UIA, hwnd, text: str) -> None:
+    whatsapp_input(ui, hwnd, True).GetCurrentPattern(UIA_VALUE).QueryInterface(
+        ui.api.IUIAutomationValuePattern).SetValue(text)
+
+
 def open_by_name(ui: UIA, hwnd, want: str) -> tuple[str, object]:
     """Search WhatsApp for a name and open the first person or group it shows.
     Returns (the name shown there, its message box)."""
     def inputs(search: bool):
-        def is_search(e) -> bool:
-            return "html-input" in (e.CurrentClassName or "")
-        try:
-            return next((e for e in ui.all(hwnd, UIA_EDIT) if is_search(e) == search), None)
-        except Exception:
-            return None
+        return whatsapp_input(ui, hwnd, search)
 
     def fill(text: str) -> None:
-        inputs(True).GetCurrentPattern(UIA_VALUE).QueryInterface(
-            ui.api.IUIAutomationValuePattern).SetValue(text)
+        fill_search(ui, hwnd, text)
 
     if not wait_for(lambda: inputs(True), 15, 0.05):
         raise Stop("I could not find WhatsApp's search box. Check that WhatsApp is signed in "
@@ -529,10 +540,6 @@ def open_by_name(ui: UIA, hwnd, want: str) -> tuple[str, object]:
     if not box:
         raise Stop(f"I found {name} in WhatsApp but could not open a chat to write in. "
                    "Nothing was sent")
-    try:
-        fill("")                          # leave the search box as it was
-    except Exception:
-        pass
     return name, box
 
 
@@ -540,12 +547,27 @@ def write_in(ui: UIA, hwnd, box, text: str) -> None:
     if ui.text(box).strip():
         raise Stop("that chat already has an unsent message in it, so I left it alone. Send or "
                    "clear it, then ask me again")
+    # Keys pressed while the page is still taking the focus get lost, so look, and type again.
+    for wait in (1, 1.5, 3):
+        box.SetFocus()
+        if not wait_for(lambda: box.CurrentHasKeyboardFocus, 2, 0.02):
+            break
+        time.sleep(0.05)
+        need_front(hwnd)
+        type_text(text)
+        if wait_for(lambda: ui.box_is(hwnd, text)[0], wait, 0.03):
+            return
+        clear_box(hwnd, box)              # it was empty before, so this is only my own typing
+        time.sleep(0.1)
+    raise Stop("I could not get the message into the chat's box. Nothing was sent")
+
+
+def clear_box(hwnd, box) -> None:
     box.SetFocus()
+    time.sleep(0.05)
     need_front(hwnd)
-    type_text(text)
-    if not wait_for(lambda: ui.box_is(hwnd, text)[0], 4, 0.03):
-        raise Stop("I could not confirm the message in the chat's box, so I did not send it. "
-                   "Check it there")
+    chord(VK_CONTROL, VK_A)
+    chord(VK_DELETE)
 
 
 def _wait_for_link(ui: UIA, hwnd, text: str) -> None:
@@ -634,11 +656,8 @@ def do_whatsapp(job) -> dict:
             raise Stop("I could not find WhatsApp's Send button. The message is typed in the "
                        "chat but not sent")
     if job.get("rehearse"):
-        if to:
-            box.SetFocus()
-            need_front(hwnd)
-            chord(VK_CONTROL, VK_A)
-            chord(VK_DELETE)
+        if to and not path:
+            clear_box(hwnd, box)
         return {"ready": True, "to": to}
 
     def gone() -> bool:                   # an unreadable page (no inputs at all) proves nothing
@@ -649,6 +668,11 @@ def do_whatsapp(job) -> dict:
     ui.press(send)
     if not wait_for(gone, 15, 0.05):
         raise Stop("I pressed Send but WhatsApp still shows the message as not sent. Check the chat")
+    if to:
+        try:
+            fill_search(ui, hwnd, "")     # leave the search box as it was
+        except Exception:
+            pass
     return {"sent": True, "to": to}
 
 
@@ -956,7 +980,7 @@ def do_click(job) -> dict:
     else:
         x, y = before[1] + spots[0][0], before[2] + spots[0][1]
         need_front(hwnd)
-        if user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(x, y)), 2) != hwnd:
+        if not part_of(user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(x, y)), 2), hwnd):
             raise Stop("something covers that button, so I pressed nothing")
         user32.SetCursorPos(x, y)
         time.sleep(0.05)
