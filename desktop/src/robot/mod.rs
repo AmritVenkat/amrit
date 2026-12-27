@@ -160,10 +160,13 @@ pub fn send(m: Msg) {
     }
 }
 
-/// Show the robot, starting its thread if needed. `pos` is the robot box's physical top-left.
-pub fn show(app: &AppHandle, pos: (i32, i32)) {
+/// Start the robot's thread if needed. `pos` is the robot box's physical top-left. Not `visible`:
+/// the robot itself stays away, but the animation still comes when she is called.
+pub fn show(app: &AppHandle, pos: (i32, i32), visible: bool) {
     if link().is_some() {
-        send(Msg::Show);
+        if visible {
+            send(Msg::Show);
+        }
         return;
     }
     let l = Arc::new(Link { q: Mutex::new(VecDeque::new()), hwnd: AtomicIsize::new(0) });
@@ -172,7 +175,7 @@ pub fn show(app: &AppHandle, pos: (i32, i32)) {
     std::thread::Builder::new()
         .name("amrit-robot".into())
         .spawn(move || {
-            run(app, pos, l);
+            run(app, pos, l, visible);
             *LINK.lock().unwrap() = None;
         })
         .ok();
@@ -192,7 +195,10 @@ fn reduced_motion() -> bool {
     !on.as_bool()
 }
 
-fn run(app: AppHandle, pos: (i32, i32), l: Arc<Link>) {
+/// "Until I say so": a hidden robot comes back from the tray icon.
+const AWAY: Duration = Duration::from_secs(10 * 365 * 24 * 3600);
+
+fn run(app: AppHandle, pos: (i32, i32), l: Arc<Link>, visible: bool) {
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let Ok(module) = GetModuleHandleW(None) else { return };
@@ -250,11 +256,11 @@ fn run(app: AppHandle, pos: (i32, i32), l: Arc<Link>) {
             press: None,
             in_drag: false,
             tracking: false,
-            hidden_until: None,
+            hidden_until: if visible { None } else { Some(Instant::now() + AWAY) },
             timer_ms: 0,
             shot: None,
             orb: None,
-            opening: Some(Instant::now() + Duration::from_millis(700)),
+            opening: visible.then(|| Instant::now() + Duration::from_millis(700)),
             voice: "idle",
             voice_key: "right_ctrl".into(),
         };
@@ -263,7 +269,9 @@ fn run(app: AppHandle, pos: (i32, i32), l: Arc<Link>) {
             r.present();
             r.set_timer(33);
         });
-        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        if visible {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
         with_robot(|r| r.send_refresh());
         tauri::async_runtime::spawn(async {
             let c = crate::daemon::call("voice_config", json!({})).await;
@@ -335,7 +343,6 @@ fn with_robot<T>(f: impl FnOnce(&mut Robot) -> T) -> Option<T> {
 /// Work that must run with the robot unborrowed (it re-enters the window procedure).
 enum After {
     Drag,
-    Destroy,
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -352,9 +359,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     let _ = ReleaseCapture();
                     SendMessageW(hwnd, WM_NCLBUTTONDOWN, Some(WPARAM(HTCAPTION as usize)), Some(LPARAM(0)));
                     with_robot(|r| r.drag_done());
-                }
-                Some(After::Destroy) => {
-                    let _ = DestroyWindow(hwnd);
                 }
                 None => {}
             }
@@ -454,6 +458,7 @@ struct OrbWin {
     last: Instant,
     /// since when nothing is going on: it stays a moment, as speech follows the written answer
     idle: Option<Instant>,
+    linger: Duration,
 }
 
 const ORB_LINGER: Duration = Duration::from_millis(900);
@@ -869,6 +874,7 @@ impl Robot {
                     self.orb_words(&text);
                     if text.is_empty() {
                         self.voice = "idle";
+                        self.orb_note("SORRY", "I didn't catch that.", 3);
                         self.say("I didn't catch that. Hold the key a bit longer.", 4.0);
                     } else {
                         self.say(&format!("You: {text}"), 30.0);
@@ -880,10 +886,14 @@ impl Robot {
                     }
                     self.flash("happy", 2.5);
                     let short: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
+                    if self.voice != "speaking" {
+                        self.orb_note("AKSHAYA", &short, 6); // speech, if any, takes over from here
+                    }
                     self.say(if short.is_empty() { "Done." } else { &short }, 12.0);
                 }
                 Msg::VoiceError(e) => {
                     self.voice = "idle";
+                    self.orb_note("SORRY", &e, 5);
                     self.flash("worried", 3.0);
                     self.say(&e, 8.0);
                 }
@@ -950,6 +960,7 @@ impl Robot {
                 }
                 Msg::WakeIgnored => {
                     self.voice = "idle";
+                    self.orb_note("SORRY", "That didn't sound like you, so I ignored it.", 3);
                     self.say("That didn't sound like you, so I ignored it.", 4.0);
                 }
                 Msg::Show => {
@@ -1312,7 +1323,12 @@ impl Robot {
                     let _ = ShowWindow(self.hwnd, SW_HIDE);
                 }
             }
-            Action::Close => return Some(After::Destroy),
+            Action::Close => {
+                self.hidden_until = Some(Instant::now() + AWAY);
+                unsafe {
+                    let _ = ShowWindow(self.hwnd, SW_HIDE);
+                }
+            }
             Action::Start => {
                 crate::start_daemon();
                 self.say("Starting Akshaya…", 3.0);
@@ -1476,6 +1492,15 @@ impl Robot {
         }
     }
 
+    /// Last words with nothing after them: she couldn't do it, or doesn't speak her answers.
+    fn orb_note(&mut self, title: &'static str, text: &str, secs: u64) {
+        if let Some(o) = self.orb.as_mut() {
+            o.orb.note(title, text);
+            o.idle = Some(Instant::now());
+            o.linger = Duration::from_secs(secs);
+        }
+    }
+
     /// Bring the animation in line with what is going on: open it, switch it or send it away.
     fn orb_tick(&mut self) {
         let mode = match self.voice {
@@ -1487,11 +1512,12 @@ impl Robot {
         match (mode, self.orb.as_mut()) {
             (Some(m), Some(o)) => {
                 o.idle = None;
+                o.linger = ORB_LINGER;
                 o.orb.set(m);
             }
             (Some(m), None) => self.orb_open(m),
             (None, Some(o)) => {
-                if o.idle.get_or_insert_with(Instant::now).elapsed() > ORB_LINGER {
+                if o.idle.get_or_insert_with(Instant::now).elapsed() > o.linger {
                     o.orb.leave();
                 }
             }
@@ -1515,7 +1541,7 @@ impl Robot {
         };
         let mut orb = Orb::new(self.reduced);
         orb.set(mode);
-        self.orb = Some(OrbWin { hwnd, dib: None, orb, pos, scale: s, last: Instant::now(), idle: None });
+        self.orb = Some(OrbWin { hwnd, dib: None, orb, pos, scale: s, last: Instant::now(), idle: None, linger: ORB_LINGER });
         self.orb_frame();
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -1920,7 +1946,7 @@ mod bench {
         let hwnd = shot_window().unwrap();
         let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
         let mut dib = None;
-        for mode in [Mode::Listening, Mode::Thinking, Mode::Speaking] {
+        for (mode, s) in [(Mode::Listening, 1.0), (Mode::Thinking, 1.0), (Mode::Speaking, 1.0), (Mode::Speaking, 1.5)] {
             let mut orb = Orb::new(false);
             orb.set(mode);
             orb.say("Akshaya, what's on my calendar today?");
@@ -1929,14 +1955,14 @@ mod bench {
             for _ in 0..n {
                 orb.hear(0.8);
                 orb.step(1.0 / 30.0);
-                let mut pm = Pixmap::new((orb::W * 1.5) as u32, (orb::H * 1.5) as u32).unwrap();
+                let mut pm = Pixmap::new((orb::W * s) as u32, (orb::H * s) as u32).unwrap();
                 let mut c = Cv::new(&mut pm, &fonts);
-                c.scale(1.5, 1.5);
+                c.scale(s, s);
                 orb.paint(&mut c);
                 layered_present(hwnd, &mut dib, &pm, Some(POINT { x: -9000, y: -9000 }));
             }
             let ms = t.elapsed().as_secs_f64() * 1000.0 / n as f64;
-            println!("{mode:?}: {ms:.2} ms a frame, {:.0}% of a core at 30 a second", ms * 3.0);
+            println!("{mode:?} at {s}: {ms:.2} ms a frame, {:.0}% of a core at 30 a second", ms * 3.0);
         }
         free_dib(&mut dib);
     }

@@ -382,7 +382,7 @@ fn robot_start_pos(app: &AppHandle) -> (i32, i32) {
 }
 
 fn show_robot(app: &AppHandle) {
-    robot::show(app, robot_start_pos(app));
+    robot::show(app, robot_start_pos(app), true);
 }
 
 /// The Akshaya window at one of its tabs (from the page or the robot menu).
@@ -477,9 +477,11 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn main() {
-    tauri::Builder::default()
+    let mut app = tauri::Builder::default();
+    // a debug build with AMRIT_ROBOT_DEMO set may run beside the real app
+    if !(cfg!(debug_assertions) && std::env::var_os("AMRIT_ROBOT_DEMO").is_some()) {
         // first: a second launch hands over to this one and just opens the window
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        app = app.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             // `akshaya intro` sends --hidden --intro: only the opening, no window
             let has = |f: &str| args.iter().any(|a| a == f);
             if has("--intro") {
@@ -488,8 +490,9 @@ fn main() {
             if !(has("--intro") && has("--hidden")) {
                 let _ = open_panel(app);
             }
-        }))
-        .plugin(tauri_plugin_dialog::init())
+        }));
+    }
+    app.plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Events::default())
         .invoke_handler(tauri::generate_handler![
@@ -504,6 +507,9 @@ fn main() {
             let args: Vec<String> = std::env::args().collect();
             if !args.iter().any(|a| a == "--hidden") {
                 show_robot(&h);
+            } else {
+                // only the tray icon, but "Akshaya" and the talk key still bring up the animation
+                robot::show(&h, robot_start_pos(&h), false);
             }
             if args.iter().any(|a| a == "--intro") {
                 let _ = open_splash(&h); // the app must start even if the opening can't

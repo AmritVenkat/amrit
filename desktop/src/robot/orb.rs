@@ -6,7 +6,8 @@
 use super::face::SILK;
 use super::gfx::*;
 use std::f32::consts::TAU;
-use tiny_skia::PathBuilder;
+use std::cell::RefCell;
+use tiny_skia::{PathBuilder, Pixmap};
 
 pub const W: f32 = 460.0;
 pub const H: f32 = 392.0;
@@ -41,7 +42,10 @@ pub struct Orb {
     level: f32,
     heard: f32,
     words: String,
+    title: Option<&'static str>,
     reduced: bool,
+    /// the dark glass, drawn once: its soft edge is the dearest part of a frame
+    glass: RefCell<Option<Pixmap>>,
 }
 
 fn at(r: f32, a: f32) -> P {
@@ -101,13 +105,16 @@ impl Orb {
             level: 0.0,
             heard: 0.0,
             words: String::new(),
+            title: None,
             reduced,
+            glass: RefCell::new(None),
         }
     }
 
     pub fn set(&mut self, mode: Mode) {
         self.leaving = false;
         self.mode = mode;
+        self.title = None;
     }
 
     pub fn leave(&mut self) {
@@ -121,6 +128,12 @@ impl Orb {
 
     pub fn say(&mut self, words: &str) {
         self.words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
+
+    /// A last message under its own title, until the next `set`. It shows from its beginning.
+    pub fn note(&mut self, title: &'static str, words: &str) {
+        self.title = Some(title);
+        self.say(words);
     }
 
     /// One step of motion; false once it has gone.
@@ -153,9 +166,7 @@ impl Orb {
         c.alpha = o;
         let think = self.mix[1];
         let lv = self.level;
-        // dark glass, so it reads on a white window too
-        let g = radial(C.0, C.1, 156.0, &[(0.0, col(INK, 0.95)), (0.9, col(INK, 0.9)), (0.93, col(INK, 0.5)), (1.0, col(INK, 0.0))]);
-        c.fill_shader(ell(C.0, C.1, 156.0, 156.0), g);
+        self.glass(c, o);
         // it all unfolds from the core and settles
         let grow = if self.reduced { 1.0 } else { 1.0 + 0.10 * (o * std::f32::consts::PI).sin() - (1.0 - o) * 0.75 };
         c.save();
@@ -167,6 +178,29 @@ impl Orb {
         c.restore();
         self.text(c);
         c.restore();
+    }
+
+    /// Dark glass under everything, so it reads on a white window too. The canvas is still empty.
+    fn glass(&self, c: &mut Cv, o: f32) {
+        let mut kept = self.glass.borrow_mut();
+        if kept.as_ref().is_none_or(|g| g.width() != c.pm.width() || g.height() != c.pm.height()) {
+            *kept = Pixmap::new(c.pm.width(), c.pm.height()).map(|mut pm| {
+                let mut g = Cv::new(&mut pm, c.fonts);
+                g.ts = c.ts;
+                let s = radial(C.0, C.1, 156.0, &[(0.0, col(INK, 0.95)), (0.9, col(INK, 0.9)), (0.93, col(INK, 0.5)), (1.0, col(INK, 0.0))]);
+                g.fill_shader(ell(C.0, C.1, 156.0, 156.0), s);
+                pm
+            });
+        }
+        let Some(g) = kept.as_ref() else { return };
+        if o >= 0.999 {
+            c.pm.data_mut().copy_from_slice(g.data());
+        } else {
+            let k = (o * 256.0) as u32;
+            for (to, from) in c.pm.data_mut().iter_mut().zip(g.data()) {
+                *to = ((*from as u32 * k) >> 8) as u8; // premultiplied: every channel alike
+            }
+        }
     }
 
     /// Voice bars and the turning outer frame.
@@ -286,11 +320,11 @@ impl Orb {
     }
 
     fn text(&self, c: &mut Cv) {
-        let label = match self.mode {
+        let label = self.title.unwrap_or(match self.mode {
             Mode::Listening => "LISTENING",
             Mode::Thinking => "THINKING",
             Mode::Speaking => "AKSHAYA",
-        };
+        });
         let lines = self.lines(c);
         let wide = lines.iter().map(|l| c.measure(l, 15.0, Font::Ui, 0.0)).fold(c.measure(label, 11.0, Font::Semi, 3.0), f32::max);
         let (w, h) = (wide + 40.0, 30.0 + 20.0 * lines.len() as f32);
@@ -306,6 +340,7 @@ impl Orb {
 
     /// At most two lines: the newest words while the user talks, the first ones of her answer.
     fn lines(&self, c: &Cv) -> Vec<String> {
+        let start = self.mode == Mode::Speaking || self.title.is_some();
         let mut all: Vec<String> = Vec::new();
         for w in self.words.split(' ').filter(|w| !w.is_empty()) {
             // a word longer than a line (a link, say) is cut
@@ -317,14 +352,14 @@ impl Orb {
                 }
                 _ => all.push(w),
             }
-            if self.mode == Mode::Speaking && all.len() > 2 {
+            if start && all.len() > 2 {
                 break;
             }
         }
         if all.len() <= 2 {
             return all;
         }
-        if self.mode == Mode::Speaking {
+        if start {
             all.truncate(2);
             all[1].push('…');
             return all;
