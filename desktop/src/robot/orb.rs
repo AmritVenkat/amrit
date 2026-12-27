@@ -64,8 +64,9 @@ fn arc(pb: &mut PathBuilder, r: f32, from: f32, sweep: f32) {
 
 type V = [f32; 3];
 
-/// What the sparks do. `Horizon` is a dark star in a burning disc.
+/// What the sparks do. `Horizon`, a dark star in a burning disc, is the one in use.
 #[derive(Clone, Copy, PartialEq, Debug)]
+#[allow(dead_code)] // `Swarm` is the other design: only the tests and previews draw it
 pub enum Look {
     Swarm,
     Horizon,
@@ -127,7 +128,7 @@ impl Orb {
             t: 0.0,
             turn: 0.0,
             spin: 0.6,
-            look: Look::Swarm,
+            look: Look::Horizon,
             level: 0.0,
             heard: 0.0,
             words: String::new(),
@@ -358,7 +359,8 @@ impl Orb {
                 let odd = chance(i, 1);
                 let r0 = hole + 9.0 + (90.0 - hole) * f.powf(1.25);
                 let r = r0 * (1.0 - 0.16 * think * (0.5 + 0.5 * (t * 3.0 + odd * 9.0).sin()));
-                let a = i as f32 * GOLDEN + self.spin * 260.0 / (r0 + 20.0);
+                // scattered by chance: an even spread winds up into clumps as the disc turns
+                let a = chance(i, 4) * TAU + self.spin * 260.0 / (r0 + 20.0);
                 let flare = lv * 20.0 * (a * 5.0 + t * 8.0).sin() * (chance(i, 2) - 0.2) * (1.0 - f);
                 let ring = speak * lv * 10.0 * (r * 0.22 - t * 9.0).sin();
                 let flat = [r * a.cos(), flare + ring + 3.0 * (odd - 0.5), r * a.sin()];
@@ -520,8 +522,8 @@ mod tests {
         let dir = std::env::var("ORB_FRAMES").unwrap();
         let fonts = Fonts::load();
         let mut o = Orb::new(false);
-        if std::env::var("ORB_LOOK").as_deref() == Ok("horizon") {
-            o.look = Look::Horizon;
+        if std::env::var("ORB_LOOK").as_deref() == Ok("swarm") {
+            o.look = Look::Swarm;
         }
         let mut spent = 0.0;
         let (fps, total) = (20usize, 9.6f32);
