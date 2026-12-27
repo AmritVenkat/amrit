@@ -316,6 +316,12 @@ def do_clip_file(job) -> dict:
     return {}
 
 
+def do_read_clip(job) -> dict:
+    """The copied text, read only when the user asks to save it."""
+    wait_for(lambda: user32.OpenClipboard(None) and user32.CloseClipboard(), 2, 0.05)
+    return {"text": read_clip_text()}
+
+
 def do_whatsapp(job) -> dict:
     """Open the chat by phone number with the text filled in, attach the file, press Send."""
     check_unlocked()
@@ -749,7 +755,8 @@ def cloaked(hwnd) -> bool:
     return bool(v.value)
 
 
-JOBS = {"look": do_look, "selected": do_selected, "clip_file": do_clip_file, "whatsapp": do_whatsapp,
+JOBS = {"look": do_look, "selected": do_selected, "clip_file": do_clip_file,
+        "read_clip": do_read_clip, "whatsapp": do_whatsapp,
         "claude": do_claude, "play": do_play, "youtube": do_youtube, "open": do_open, "type": do_type, "click": do_click}
 
 

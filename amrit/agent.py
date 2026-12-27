@@ -25,7 +25,8 @@ from amrit.hub import ConnectorError, Hub, brief_text
 from amrit.naming import bot_name
 from amrit.llm import ModelError
 from amrit.memory import Memory
-from amrit import chat_actions, hackathons, organize, recipes, screen, skills, tasks, toolroute
+from amrit import (chat_actions, hackathons, obsidian, obsidian_notes, organize, recipes, screen,
+                   skills, tasks, toolroute)
 from amrit.search import SearchError, web_search
 from amrit.projects import project_detail
 from amrit.router import Router
@@ -112,6 +113,10 @@ ABOUT_BOT = """What Akshaya can do (and how):
 - Vault: encrypted files the user adds in the Vault tab; unlocked with the user's passcode;
   Akshaya never reads vault files.
 - Memory: "remember that ..." keeps a fact; Akshaya also learns lasting facts from chat.
+- Obsidian (laptop only, after `akshaya obsidian connect`): memory as notes, synced both ways.
+  "save this ChatGPT answer to Obsidian" (or Gemini) saves the text the user just copied, "what
+  do my notes say about X" answers from their notes on the local model, "make an Obsidian note
+  about X" writes a new one. Writing notes needs one Yes, once.
 - Voice: hold the talk key on the desktop robot, speak, release; speech to text runs on this
   laptop and the answer is read out by the Windows voice (`akshaya voice test`, [voice] settings).
   Hands-free: `akshaya wake enroll` once, then `akshaya wake on`: say "Akshaya" and talk. It only
@@ -262,6 +267,7 @@ class Agent:
         self.about = None             # set by the daemon: Akshaya's live state as text
         self.claude_status = None     # set by the daemon: what Claude Code is doing, as text
         self.act = None               # set by the daemon: runs an action on Akshaya itself
+        self.notes = None             # set by the daemon: the user's Obsidian notes
         self.tasks = None             # set by the daemon: multi-step tasks across apps
         self.now = datetime.now       # tests fix the date
         from collections import deque
@@ -288,6 +294,20 @@ class Agent:
             reply = f"Got it, I'll remember that (note #{fid}). See everything with `akshaya memory`."
             await send({"type": "chunk", "text": reply})
             await send({"type": "done", "run_id": run_id, "text": reply})
+            return run_id
+
+        if (self.notes is not None and trigger in chat_actions.INTERACTIVE
+                and (ask := obsidian_notes.asks(user_text))):
+            async def say(piece: str) -> None:
+                await send({"type": "chunk", "text": piece})
+
+            reply = await self.notes.handle(*ask, messages, trigger, say, emit,
+                                            any(m["role"] == "assistant"
+                                                and self._was_private(m["content"])
+                                                for m in messages))
+            self._mark_private(reply)     # it names or quotes the user's notes
+            await send({"type": "done", "run_id": run_id, "text": reply, "private": True,
+                        "sensitive": True, "action": True})
             return run_id
 
         if self.claude_status is not None and CLAUDE_STATUS.search(user_text):
@@ -405,6 +425,9 @@ class Agent:
             await emit("tool_call", f'files.search  "{_clip(user_text, 50)}"', tool="files.search")
             hits = await asyncio.to_thread(self.files.search, user_text, 5)
             names = await asyncio.to_thread(self.files.find_names, user_text, 8)
+            if trigger not in obsidian_notes.LAPTOP:     # the vault is not for the phone
+                hits = [h for h in hits if not obsidian.holds(h["path"])]
+                names = [n for n in names if not obsidian.holds(n)]
             await emit("tool_result", f"{len(hits)} matches, {len(names)} by name",
                        tool="files.search", paths=[h["path"] for h in hits] + names)
             if names:

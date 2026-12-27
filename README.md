@@ -184,6 +184,26 @@ knows, and new bullets in `Memory.md` become facts. If both sides changed, the n
 because the vault is plain text. Facts from `Memory.md` are used like any other fact, so they
 can be part of a cloud model's prompt.
 
+The same folder also takes other notes, only when you ask and only on the laptop:
+
+```powershell
+akshaya obsidian save chatgpt                 # the text you just copied, into AI answers/ChatGPT
+akshaya obsidian save gemini                  # the same, into AI answers/Gemini
+```
+
+| Say in chat | What happens |
+|---|---|
+| "save this ChatGPT answer to Obsidian" | The copied text becomes a note with its title, date and source at the top |
+| "what do my notes say about paging?" | The local model answers from your Markdown notes and names the ones used |
+| "make an Obsidian note about paging" | The local model writes a new note in `Akshaya/`; "about this" uses the chat |
+
+The first save or new note makes one Yes/No card, answered at the laptop. That Yes lasts until
+you disconnect or connect another folder. The clipboard is read only when you ask for a save. A
+note that exists is never replaced: the new one gets a number. Keys and passwords are taken out,
+and remote images and plugin code in the text are made harmless. These notes never become facts
+in `Memory.md`. Hidden folders and notes with "password" or "secret" in the name are not searched.
+With `[files] allow_cloud_snippets = true` a cloud model may read the passages and write the notes.
+
 In chat, `remember that ...` saves a note, naming a project ("what's left in Helm?") reads
 that repo, and "where/which file" questions search your files. File contents keep the
 request on the local model unless `[files] allow_cloud_snippets = true`. When a chat ends,

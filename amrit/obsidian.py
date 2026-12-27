@@ -10,6 +10,10 @@ Each bullet ends in an Obsidian block id (`^f12` = fact 12, `^s3` = chat note 3)
 synced text of each one is kept in ~/.amrit/obsidian.json, which tells an edit in the note
 from an edit in Amrit. When both changed, the note wins. Text that is not a bullet under a
 known heading is yours and is never touched.
+
+`new_note` adds other notes (saved answers, notes you ask for; see obsidian_notes.py). That
+needs its own Yes (`NOTES_KIND`), never replaces a note and never leaves the folder. Nothing
+in those notes becomes memory: only the files above are synced.
 """
 
 from __future__ import annotations
@@ -28,7 +32,9 @@ from amrit.naming import bot_name
 from amrit.redact import redact
 
 KIND = "obsidian_connect"
+NOTES_KIND = "obsidian_notes"      # the Yes for writing notes other than the three below
 MEMORY, CHATS, PROJECTS = "Memory.md", "Chat notes.md", "Projects.md"
+ANSWERS = "AI answers"
 SETTLE_S = 10        # leave a note alone this long after its last save: you may be typing
 HEADINGS = {"profile": "Profile", "goal": "Goals", "skill": "Skills", "routine": "Routines",
             "preference": "Preferences", "note": "Notes"}
@@ -38,6 +44,8 @@ _IDS = re.compile(r"\^([fs]\d+)[ \t]*\r?$", re.M)
 _BULLET = re.compile(r"^([-*+] (?:\[.\] )?)(.*?)(?:(?:^|\s+)\^([fs]\d+))?\s*$")
 _STAMP = re.compile(r"^\*\*[^*]*\*\*\s*")
 _lock = threading.Lock()
+NOT_CONNECTED = ("Obsidian is not connected, so I did nothing. Connect it first: "
+                 "akshaya obsidian connect")
 
 
 # ---- the connection --------------------------------------------------------
@@ -47,12 +55,13 @@ def state_path() -> Path:
 
 
 def load() -> dict:
-    """{"path": folder or None, "base": {id: [section, text]}}"""
+    """{"path": folder or None, "base": {id: [section, text]}, "notes": may write new notes}"""
     try:
         s = json.loads(state_path().read_text(encoding="utf-8"))
-        return {"path": s.get("path"), "base": dict(s.get("base") or {})}
+        return {"path": s.get("path"), "base": dict(s.get("base") or {}),
+                "notes": s.get("notes") is True}
     except FileNotFoundError:
-        return {"path": None, "base": {}}
+        return {"path": None, "base": {}, "notes": False}
     except (ValueError, AttributeError) as e:
         raise ValueError(f"{state_path()} is damaged: {e}") from None
 
@@ -111,7 +120,7 @@ def connect(raw: str) -> Path:
     with _lock:
         state = load()
         if state["path"] != str(folder):
-            state = {"path": str(folder), "base": {}}
+            state = {"path": str(folder), "base": {}, "notes": False}
         _save(state)
     return folder
 
@@ -122,8 +131,114 @@ def disconnect() -> bool:
         state = load()
         if not state["path"]:
             return False
-        _save({"path": None, "base": {}})
+        _save({"path": None, "base": {}, "notes": False})
         return True
+
+
+def notes_plan(payload: dict) -> list[str]:
+    folder = payload["path"]
+    steps = [f"Add new notes under {ANSWERS}/ and {bot_name()}/ in {folder}, only when you ask",
+             "Never change or replace a note that is already there",
+             "Take out API keys and passwords it recognises before saving",
+             "This Yes lasts until you disconnect Obsidian or connect another folder"]
+    if "onedrive" in folder.lower():
+        steps.append("This folder is in OneDrive, so the notes are uploaded to your OneDrive")
+    return steps
+
+
+def allow_notes(raw: str) -> None:
+    """Only actions.execute calls this, after a Yes. It counts for that one folder."""
+    with _lock:
+        state = load()
+        if not state["path"] or state["path"] != raw:
+            raise ValueError("Obsidian is not connected to that folder any more")
+        _save({**state, "notes": True})
+
+
+# ---- new notes --------------------------------------------------------------
+
+_RESERVED = re.compile(r"(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)", re.I)
+_LOADS = re.compile(r"(?<!\\)<(?=%|/?(?:img|iframe|video|audio|source|embed|object|link|style|script|"
+                    r"svg|picture|input|base|meta)\b)", re.I)
+_FENCE = re.compile(r"(`{3,}|~{3,})(.*)$")
+_RUNS = re.compile(r"^([\s>*+\-\d.)]*(?:`{3,}|~{3,})\s*)\{?(?:dataview\w*|js-engine|templater\S*|"
+                   r"meta-bind\S*|customjs|run-\S+).*$", re.I)
+# after one of these it is unclear where a code block starts, so nothing counts as code
+_UNCLEAR = re.compile(r"\s*(?:<|\$\$|%%)|[\s>*+\-\d.)]+(?:`{3}|~{3})")
+
+
+def defuse(text: str) -> str:
+    """Copied or model text as a note that shows but does nothing: no remote images, embeds,
+    or code that Obsidian plugins run. Code blocks keep their text."""
+    out, fence, sure = [], "", True
+    for line in text.splitlines():
+        line = _RUNS.sub(r"\1text", line)
+        if fence:
+            end = _FENCE.fullmatch(line.strip()) if len(line) - len(line.lstrip(" ")) < 4 else None
+            if end and end[1].startswith(fence) and not end[2].strip():
+                fence = ""
+            out.append(line)
+            continue
+        if sure and _UNCLEAR.match(line):
+            sure = False
+        start = _FENCE.match(line) if sure else None
+        if start and not (start[1][0] == "`" and "`" in start[2]):
+            fence = start[1]
+        else:
+            line = _LOADS.sub(r"\\<", re.sub(r"(?<!\\)!\[", r"\![", line)).replace("`$=", "` $=")
+        out.append(line)
+    return "\n".join(out)
+
+
+def file_name(title: str) -> str:
+    """A title as a file name that Windows and Obsidian both take, without `.md`."""
+    name = re.sub(r"[\x00-\x1f\x7f\\/:*?\"<>|#^\[\]]+", " ", title)
+    name = " ".join(name.split()).strip(". ")[:80].strip(". ")
+    return f"Note {name}" if _RESERVED.match(name) else name or "Note"
+
+
+def new_note(sub: str, title: str, body: str, source: str) -> str:
+    """Write one new note in `sub` of the connected folder. Returns its path in the folder.
+    ValueError when not connected, not allowed yet, or when it would land elsewhere."""
+    title, body = redact(" ".join(title.split())), defuse(redact(body)).strip()
+    with _lock:
+        state = load()
+        if not state["path"]:
+            raise ValueError(NOT_CONNECTED)
+        if not state["notes"]:
+            raise ValueError("writing notes needs your Yes first")
+        folder = Path(state["path"])
+        if not folder.is_dir():
+            raise ValueError(f"the Obsidian folder is missing: {folder}")
+        at = folder
+        for part in sub.split("/"):
+            at = at / part
+            if not at.resolve().is_relative_to(folder):    # a link that leads elsewhere
+                raise ValueError(f"{sub} leads outside the Obsidian folder, so I wrote nothing")
+            at.mkdir(exist_ok=True)
+        name = file_name(title)
+        text = (f"---\ntitle: {json.dumps(title, ensure_ascii=False)}\n"
+                f"date: {datetime.now():%Y-%m-%dT%H:%M:%S}\nsource: {source}\n---\n\n{body}\n")
+        for n in range(1, 1000):
+            path = at / (f"{name}.md" if n == 1 else f"{name} {n}.md")
+            try:
+                f = open(path, "xb")      # x: fails if the note exists, so none is replaced
+            except FileExistsError:
+                continue
+            try:
+                with f:
+                    f.write(text.encode("utf-8", "replace"))
+            except OSError:
+                path.unlink(missing_ok=True)
+                raise
+            return path.relative_to(folder).as_posix()
+    raise ValueError("there are too many notes with that name")
+
+
+def holds(path: str) -> bool:
+    """Is this file in the connected folder?"""
+    folder = load()["path"]
+    return bool(folder) and Path(path).is_relative_to(folder)
 
 
 # ---- one note --------------------------------------------------------------

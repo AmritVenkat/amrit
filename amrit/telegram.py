@@ -23,6 +23,7 @@ from pathlib import Path
 import httpx
 
 from amrit import config, jobs, recipes, skills
+from amrit.approvals import LAPTOP_ONLY
 from amrit.chat_actions import match_title
 from amrit.naming import bot_name
 from amrit.redact import add_secret, redact
@@ -271,7 +272,8 @@ class PhoneChat:
                 self.history = []
             await self.say("Fresh conversation.")
         elif cmd == "/inbox":
-            cards = d.approvals.list("pending", 5)
+            cards = [c for c in d.approvals.list("pending", 50)
+                     if c["kind"] not in LAPTOP_ONLY][:5]
             if not cards:
                 await self.say("Nothing waiting for you.")
                 return
@@ -451,7 +453,7 @@ class PhoneChat:
     async def push_card(self, card_id: int) -> None:
         card = self.d.approvals.get(card_id)
         if (self.chat_id is None or self.d.router.privacy or not card
-                or card["status"] != "pending"):
+                or card["status"] != "pending" or card["kind"] in LAPTOP_ONLY):
             return
         if self.d.focus_on:
             self.d.log.emit("notify", f"muted during focus: card #{card_id}")

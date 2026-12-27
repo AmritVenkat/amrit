@@ -21,8 +21,8 @@ from amrit import __version__, chat_actions, config
 from amrit.agent import Agent
 from amrit.events import EventLog
 from amrit.files import FileIndex
-from amrit import actions, agent_bridge, jobs, obsidian, phone, recipes, skills, tasks
-from amrit.approvals import Approvals
+from amrit import actions, agent_bridge, jobs, obsidian, obsidian_notes, phone, recipes, skills, tasks
+from amrit.approvals import LAPTOP_ONLY, Approvals
 from amrit.deck import Deck
 from amrit.hub import ConnectorError, Hub, brief_text
 from amrit.humanize import humanize
@@ -80,6 +80,7 @@ class Daemon:
         self.agent.act = self.chat_action
         self.tasks = tasks.Tasks(self)                   # multi-step tasks across apps
         self.agent.tasks = self.tasks
+        self.agent.notes = obsidian_notes.Notes(self)    # the user's Obsidian notes
         self.agent.claude_status = lambda: self.claude.summary()
         self._morning_lock = asyncio.Lock()
         self.timer: dict | None = None
@@ -434,6 +435,8 @@ class Daemon:
             raise ValueError("no such card" if card is None else f"card #{card_id} is {card['status']}")
         if dry_run:
             return {"card": card, "plan": actions.plan(card), "dry_run": True}
+        if card["kind"] in LAPTOP_ONLY and by in ("phone", "app"):
+            raise ValueError("answer this card on the laptop")
         if yes and card["kind"] == tasks.KIND and self.router.privacy \
                 and tasks.is_outbound(card["payload"]):
             raise ValueError("local-only mode is on: turn it off, then press Yes")
@@ -1432,6 +1435,19 @@ class Daemon:
             await self.sync_obsidian(force=False)
             await asyncio.sleep(OBSIDIAN_TICK_S)
 
+    def obsidian_card(self, kind: str, title: str, folder: str) -> dict:
+        """The waiting card for this folder, or a new one."""
+        card = next((c for c in self.approvals.list("pending", 200)
+                     if c["kind"] == kind and c["payload"]["path"] == folder), None)
+        if card is None:
+            cid = self.approvals.add(kind, title, {"path": folder})
+            self.log.emit("approval_requested", f'"{title}" → waiting for your yes/no', card_id=cid)
+            card = self.approvals.get(cid)
+        return card
+
+    async def _quiet_emit(self, type: str, summary: str, **kw) -> None:
+        self.log.emit(type, summary, trigger="you", **kw)
+
     async def _m_obsidian(self, params, send, reader) -> None:
         """`akshaya obsidian`. Local only (not in REMOTE_ALLOWED or the window's ALLOWED)."""
         action = params.get("action", "status")
@@ -1441,14 +1457,7 @@ class Daemon:
                 if obsidian.load()["path"] == folder:
                     await send({"type": "ok", "message": f"Already connected to {folder}."})
                     return
-                card = next((c for c in self.approvals.list("pending", 200)
-                             if c["kind"] == obsidian.KIND and c["payload"]["path"] == folder), None)
-                if card is None:
-                    title = "Keep memory in Obsidian"
-                    cid = self.approvals.add(obsidian.KIND, title, {"path": folder})
-                    self.log.emit("approval_requested", f'"{title}" → waiting for your yes/no',
-                                  card_id=cid)
-                    card = self.approvals.get(cid)
+                card = self.obsidian_card(obsidian.KIND, "Keep memory in Obsidian", folder)
                 await send({"type": "ok", "card": card["id"], "plan": actions.plan(card),
                             "message": f"Card #{card['id']} is in your inbox."})
                 return
@@ -1458,6 +1467,14 @@ class Daemon:
                     self.log.emit("file_write", "obsidian: disconnected", trigger="you")
                 await send({"type": "ok", "message": "Disconnected. Your notes and memory stay."
                             if was else "Obsidian is not connected."})
+                return
+            if action == "save":
+                res = await self.agent.notes.save(str(params.get("source", "")), self._quiet_emit)
+                if card := res.get("card"):
+                    await send({"type": "ok", "card": card["id"], "plan": actions.plan(card),
+                                "message": res["text"]})
+                else:
+                    await send({"type": "ok" if res["ok"] else "error", "message": res["text"]})
                 return
             path = obsidian.load()["path"]
             if action == "sync" and path:

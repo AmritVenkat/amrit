@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS cards (
 CREATE INDEX IF NOT EXISTS idx_cards_status ON cards(status);
 """
 
+# only answered at the laptop, and never sent to a phone
+LAPTOP_ONLY = frozenset({"obsidian_notes"})
+
 STATUSES = ("pending", "approved", "rejected", "done", "partial", "failed", "expired",
             "skipped")  # skipped = scored too low; kept so it isn't re-ranked every day
 

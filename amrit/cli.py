@@ -893,8 +893,17 @@ def _call(method: str, params: dict | None = None) -> dict | None:
     return msg
 
 
-def obsidian_cmd(action: str, path: str) -> int:
+def obsidian_cmd(action: str, arg: str | None) -> int:
     params = {"action": action}
+    if action == "save":
+        from amrit import obsidian_notes
+
+        source = (arg or "").lower()
+        if source not in obsidian_notes.SOURCES:
+            err.print("[red]Save from where? akshaya obsidian save chatgpt or gemini[/]")
+            return 1
+        params["source"] = source
+    path = arg or "~/Documents/Amrit"
     if action == "connect":   # relative paths mean this terminal's folder, not the daemon's
         params["path"] = os.path.abspath(os.path.expanduser(path))
     msg = _call("obsidian", params)
@@ -909,7 +918,7 @@ def obsidian_cmd(action: str, path: str) -> int:
     if res := msg.get("result"):
         print(f"From your notes: {res['added']} added, {res['edited']} edited, "
               f"{res['removed']} removed. Notes updated: {', '.join(res['written']) or 'none'}")
-    return 0
+    return 1 if action == "save" and msg.get("card") else 0     # nothing saved yet
 
 
 def memory_cmd(action: str, args: list[str]) -> int:
@@ -1080,9 +1089,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     ob = sub.add_parser("obsidian", help="keep memory as notes in an Obsidian vault")
     ob.add_argument("action", nargs="?", default="status",
-                    choices=["status", "connect", "sync", "disconnect"])
-    ob.add_argument("path", nargs="?", default="~/Documents/Amrit",
-                    help="the vault folder (connect only; default ~/Documents/Amrit)")
+                    choices=["status", "connect", "sync", "save", "disconnect"])
+    ob.add_argument("arg", nargs="?", metavar="folder | chatgpt | gemini",
+                    help="connect: the vault folder (default ~/Documents/Amrit); "
+                    "save: where the text you copied came from")
 
     mem = sub.add_parser("memory", help=f"view and edit what {bot_name()} knows about you")
     mem.add_argument("action", nargs="?", default="list",
@@ -1211,7 +1221,7 @@ def main(argv: list[str] | None = None) -> int:
     if res is not None:
         return res
     if args.cmd == "obsidian":
-        return obsidian_cmd(args.action, args.path)
+        return obsidian_cmd(args.action, args.arg)
     if args.cmd == "memory":
         return memory_cmd(args.action.replace("-", "_"), args.rest)
     if args.cmd == "projects":
