@@ -25,6 +25,7 @@ TOOLS = {
     "claude.sessions": "Checking on Claude Code",
     "mail": "Reading your mail",
     "screen.read": "Looking at your screen",
+    "whatsapp.search": "Searching your WhatsApp chats",
     "task.open_app": "Opening the app",
     "task.open_folder": "Opening the folder",
     "task.open_file": "Opening the file",

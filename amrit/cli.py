@@ -223,6 +223,91 @@ def contacts_cmd(action: str, name: str | None, phone: str | None, email: str | 
     return 0
 
 
+def _whatsapp_link(action: str) -> int:
+    from amrit import chats, whatsapp_link as wl
+
+    try:
+        if action == "unlink":
+            try:
+                wl.unlink()
+            finally:
+                chats.replace(wl.NAME, [])
+            console.print("Unlinked, and its chats are deleted from this laptop. On your phone, check "
+                          "that Linked devices no longer shows it.")
+            return 0
+        if not wl.ready():
+            err.print("[red]The WhatsApp tool is not on this laptop yet.[/]")
+            return 1
+        if action == "link" and not wl.linked():
+            console.print(escape(wl.WARNING))
+            if input('\nType "link" to go on, anything else to stop: ').strip().lower() != "link":
+                console.print("Stopped. Nothing was linked.")
+                return 1
+            console.print("\nOn the phone: WhatsApp, Settings, Linked devices, Link a device, then "
+                          "scan the code.\nLeave this window open until it finishes.\n")
+            wl.link()
+        elif not wl.linked():
+            err.print("[red]No number is linked. Run: akshaya whatsapp link[/]")
+            return 1
+        else:
+            wl.sync()
+        n = chats.replace(wl.NAME, wl.messages())
+    except wl.LinkError as e:
+        err.print(f"[red]{escape(str(e))}.[/]")
+        return 1
+    except (KeyboardInterrupt, EOFError):
+        console.print("\nStopped.")
+        return 1
+    console.print(f"{n:,} messages are ready to search on this laptop.")
+    return 0
+
+
+def whatsapp_cmd(action: str, words: list[str], chat: str) -> int:
+    from amrit import chats
+
+    if action == "import":
+        files = [Path(w) for w in words]
+        if not files:
+            files = chats.exports(Path.home() / "Downloads")
+            if not files:
+                console.print(escape(chats.HOW))
+                return 1
+        bad = 0
+        for f in files:
+            try:
+                name, n, new = chats.add(f, chat if len(files) == 1 else "")
+                console.print(escape(f"{name}: {n:,} messages, {new:,} new."))
+            except chats.ChatError as e:
+                bad = 1
+                err.print(f"[red]{escape(str(e))}.[/]")
+        return bad
+    if action in ("link", "sync", "unlink"):
+        return _whatsapp_link(action)
+    if action == "list":
+        rows = chats.chats()
+        for name, n, last in rows:
+            console.print(escape(f"{name}  {n:,} messages, last {last[:16]}"))
+        if not rows:
+            console.print(escape(chats.HOW))
+        return 0
+    if action == "forget":
+        n = chats.forget(" ".join(words) or chat)
+        console.print(f"Deleted {n:,} messages from this laptop. WhatsApp itself is unchanged."
+                      if n else "No imported chat has that name. See: akshaya whatsapp list")
+        return 0 if n else 1
+    names = [c for c, *_ in chats.chats() if chat.lower() in c.lower()] if chat else [""]
+    if len(names) != 1:
+        err.print("[red]No imported chat has that name.[/]" if not names else
+                  escape("Several chats match: " + ", ".join(names)))
+        return 1
+    rows = chats.search(words, names[0])
+    for name, at, who, text in rows:
+        console.print(escape(f"{at[:16]}  {name} / {who}: {text}"))
+    if not rows:
+        console.print("Nothing found in the imported chats.")
+    return 0
+
+
 def recipe_cmd(action: str, arg: str | None, name: str | None) -> int:
     if action == "list":
         res = _call("recipe_list")
@@ -1133,6 +1218,10 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("chat", help=f"talk to {bot_name()}")
     c.add_argument("-v", "--verbosity", choices=["quiet", "normal", "debug"])
 
+    wa = sub.add_parser("whatsapp", help="search your WhatsApp chats (they stay on this laptop)")
+    wa.add_argument("action", choices=["import", "search", "list", "forget", "link", "sync", "unlink"])
+    wa.add_argument("words", nargs="*", help="files to import, words to search, or a chat's name")
+    wa.add_argument("--chat", default="", help="only this chat")
     ct = sub.add_parser("contacts", help="people you send things to on WhatsApp and Gmail")
     ct.add_argument("action", nargs="?", choices=["list", "add", "rm"], default="list")
     ct.add_argument("name", nargs="?")
@@ -1249,6 +1338,8 @@ def main(argv: list[str] | None = None) -> int:
         return {"start": daemon_start, "stop": daemon_stop, "status": daemon_status}[args.action]()
     if args.cmd == "chat":
         return chat(args.verbosity)
+    if args.cmd == "whatsapp":
+        return whatsapp_cmd(args.action, args.words, args.chat)
     if args.cmd == "contacts":
         return contacts_cmd(args.action, args.name, args.phone, args.email)
     if args.cmd == "recipe":

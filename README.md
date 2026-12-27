@@ -474,6 +474,21 @@ File Explorer.
 - Akshaya never types into command windows, never presses buy, pay or delete buttons, and never
   sends files that look like passwords or keys.
 
+## Searching your WhatsApp chats
+
+On the phone, open a chat, then menu, More, Export chat, Without media, and get the file into the
+laptop's Downloads folder. Then:
+
+- `akshaya whatsapp import` reads every export in Downloads (run it again after a new export)
+- `akshaya whatsapp search party --chat Kavish`, `akshaya whatsapp list`, `akshaya whatsapp forget Kavish`
+- or ask in chat: `what did Kavish say about the party on whatsapp`
+
+The chats stay on this laptop, and only the local model reads them.
+
+For testing there is also `akshaya whatsapp link`, which reads all chats through wacli, an
+unofficial tool. **It breaks WhatsApp's terms and can get the number you scan restricted or
+banned.** It can't send. `akshaya whatsapp sync` fetches new messages, `akshaya whatsapp unlink` removes it.
+
 ## Seeing the screen
 
 Say `turn on screen reading` at the laptop once, then ask `what's on my screen`, `explain this

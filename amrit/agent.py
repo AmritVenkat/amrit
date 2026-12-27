@@ -25,7 +25,7 @@ from amrit.hub import ConnectorError, Hub, brief_text
 from amrit.naming import bot_name
 from amrit.llm import ModelError
 from amrit.memory import Memory
-from amrit import (chat_actions, hackathons, obsidian, obsidian_notes, organize, recipes, screen,
+from amrit import (chat_actions, chats, hackathons, obsidian, obsidian_notes, organize, recipes, screen,
                    skills, tasks, toolroute)
 from amrit.search import SearchError, web_search
 from amrit.projects import project_detail
@@ -349,6 +349,9 @@ class Agent:
                 await send({"type": "done", "run_id": run_id, "text": reply, "action": True})
                 return run_id
 
+        if trigger in chat_actions.INTERACTIVE and chats.asks(user_text):
+            return await self._chats(user_text, send, emit, run_id)
+
         if (self.tasks is not None and trigger in chat_actions.INTERACTIVE
                 and self.tasks.wants(user_text, trigger)):
             res = await self.tasks.handle(user_text, trigger,
@@ -597,19 +600,44 @@ class Agent:
             # counts only: the text itself is never logged
             await emit("tool_result", f"screen.read ok ({len(seen['text'])} characters)",
                        tool="screen.read")
-            msgs = [{"role": "system", "content": screen.PROMPT.format(bot=bot_name())
-                     + f'\n<data source="screen">\n{_esc(screen.as_data(seen))}\n</data>'},
-                    {"role": "user", "content": text}]
-            try:
-                async for piece in self.router.stream("private", msgs, emit):
-                    answer.append(piece)
-                    await send({"type": "chunk", "text": piece})
-            except ModelError:
-                pass
-            if not "".join(answer).strip():
-                answer = [screen.plain(seen)]
-                await send({"type": "chunk", "text": answer[0]})
-        reply = "".join(answer)
+            system = (screen.PROMPT.format(bot=bot_name())
+                      + f'\n<data source="screen">\n{_esc(screen.as_data(seen))}\n</data>')
+            answer = [await self._local(system, text, screen.plain(seen), send, emit)]
+        return await self._private_done("".join(answer), send, run_id)
+
+    async def _chats(self, text: str, send: Send, emit, run_id: int) -> int:
+        """A question about the WhatsApp chats the user imported, on the local model only."""
+        name = "whatsapp.search"
+        await emit("tool_call", name, tool=name)
+        rows = await asyncio.to_thread(chats.look_up, text, self.now())
+        # counts only: neither the messages nor the names are logged
+        await emit("tool_result", f"{name} ok ({len(rows)} messages)", tool=name)
+        if rows:
+            system = (chats.PROMPT.format(bot=bot_name(), now=f"{self.now():%Y-%m-%d %H:%M, %A}")
+                      + f'\n<data source="whatsapp">\n{_esc(chats.as_data(rows))}\n</data>')
+            reply = await self._local(system, text, chats.plain(rows), send, emit)
+        else:
+            reply = ("I didn't find that in the WhatsApp chats you imported." if chats.chats()
+                     else chats.HOW)
+            await send({"type": "chunk", "text": reply})
+        return await self._private_done(reply, send, run_id)
+
+    async def _local(self, system: str, text: str, plain: str, send: Send, emit) -> str:
+        """An answer from the local model, or `plain` when it can't run."""
+        answer: list[str] = []
+        try:
+            async for piece in self.router.stream("private", [
+                    {"role": "system", "content": system}, {"role": "user", "content": text}], emit):
+                answer.append(piece)
+                await send({"type": "chunk", "text": piece})
+        except ModelError:
+            pass
+        if not "".join(answer).strip():
+            answer = [plain]
+            await send({"type": "chunk", "text": plain})
+        return "".join(answer)
+
+    async def _private_done(self, reply: str, send: Send, run_id: int) -> int:
         self._mark_private(reply)
         await send({"type": "done", "run_id": run_id, "text": reply, "private": True,
                     "sensitive": True})
