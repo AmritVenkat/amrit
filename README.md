@@ -414,6 +414,12 @@ voice_name = ""         # part of a voice's name, e.g. "Zira"
 unload_minutes = 10     # 0 = free the model right after each use
 ```
 
+### Hands-free
+
+Say "Akshaya" and talk, without holding a key. Off by default, answers only your voice, and all
+listening stays on this laptop: `akshaya wake setup`, `akshaya wake enroll`, `akshaya wake on`.
+Details: [docs/WAKE_WORD.md](docs/WAKE_WORD.md).
+
 The old Qt robot (`akshaya start --qt`) keeps its own hotkeys: **Ctrl+Alt+Space** to ask,
 **Ctrl+Alt+D** to dictate into any app (`ask_hotkey`, `dictate_hotkey`).
 

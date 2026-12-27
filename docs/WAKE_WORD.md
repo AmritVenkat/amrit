@@ -1,0 +1,41 @@
+# Hands-free: say "Akshaya" and talk
+
+Off until switched on. Setup, once:
+
+```powershell
+akshaya wake setup     # downloads 47 MB of models from the sherpa-onnx GitHub releases
+akshaya wake enroll    # 8 short lines, so it knows your voice
+akshaya wake on        # akshaya wake off closes the microphone again
+```
+
+The robot's menu has the same switch (Hands-free / Stop listening). Saying or typing "stop
+listening" works too, also from the phone; switching it on only works at the laptop.
+
+## What happens to the sound
+
+1. The microphone feeds a two-second buffer in memory. A small keyword spotter searches it, only
+   while there is sound.
+2. After the name, the request is recorded until about a second of silence (20 s at most).
+3. It is compared with `~/.amrit/voiceprint.json`. Another voice is dropped before any text is made.
+4. Whisper turns it into text on this laptop. From there it is an ordinary voice question: the text
+   goes to the chat model, which can be a cloud model unless local-only mode is on.
+
+Nothing is written to disk, logged or uploaded as sound. The voiceprint is a list of numbers;
+`akshaya wake forget` deletes it. It is ignored while the laptop is locked, while the talk key is
+held and while Akshaya speaks (so she can't answer herself, and "stop" can't interrupt her: press
+the key for that).
+
+The voice match is a convenience, not a lock: a good recording of you could pass. Yes/No cards can
+never be answered by voice.
+
+## Why the spellings look odd
+
+The spotter's English model has no "Akshaya", so it writes what it hears: mostly `O X IA`, `A U X IA`
+or `A CH IA`. `wake.SPELLINGS` holds those, and enrolment adds how it hears you. Said as "uk-shuh-yuh"
+it can come out as "actually", which is left out on purpose.
+
+Measured with the two built-in Windows voices, not real people: 40 of 48 spoken names found, no
+false alarm in 17 minutes of other speech, same voice 0.73 to 0.92, other voice 0.20 or less.
+
+Models: keyword spotter from k2-fsa/sherpa-onnx (Apache 2.0); WeSpeaker CAM++ voice model (trained on
+VoxCeleb, CC BY 4.0).

@@ -105,7 +105,7 @@ class Daemon:
         self.voice = VoiceService(                       # push-to-talk for the desktop robot
             cfg, self._m_chat, lambda: self.router.privacy,
             lambda why: self.log.emit("error", why, ok=False, trigger="voice"))
-        self.wake = WakeService(cfg, self.voice, self.log.emit, lambda: self.router.privacy)
+        self.wake = WakeService(cfg, self.voice, self.log.emit)
         self.voice.on_unload = self.wake.free_speaker_model
 
     async def start(self) -> int:

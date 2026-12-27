@@ -301,6 +301,7 @@ def voiced(audio):
 
 _PIECE = re.compile(r"[a-z']+")
 _CALL = {"hey", "hi", "ok", "okay", "hello", "and"}
+_SPLIT = {"ok", "oak", "ak", "ax", "ox", "uk"}      # "ok shaya"
 _NAME = "akshaya"
 
 
@@ -317,9 +318,9 @@ def strip_name(text: str) -> tuple[str, bool]:
             break
         for n in (2, 1):       # "ok shaya" before "ok"
             part = words[start:start + n]
+            if n == 2 and part[0].group() not in _SPLIT:
+                continue
             if len(part) == n and _like_name("".join(w.group() for w in part)):
-                if n == 2 and _like_name(part[0].group()):
-                    continue   # the first word alone is the name: keep the second
                 return text[part[-1].end():].lstrip(" ,.!?;:-…"), True
     return text, False
 
@@ -377,6 +378,10 @@ class Ear:
 
     def close(self) -> None:
         self._halt.set()
+        try:
+            self._q.put_nowait(None)      # wake the thread even if the microphone sends nothing
+        except queue.Full:
+            pass
         self._thread.join(3)
 
     def _callback(self, indata, frames, t, status) -> None:    # the audio thread
@@ -396,7 +401,7 @@ class Ear:
                 except queue.Empty:          # sleep, or the microphone was unplugged
                     self._shut()
                     continue
-                if self._halt.is_set():
+                if block is None or self._halt.is_set():
                     break
                 self.step(block)
         except Exception as e:
@@ -485,8 +490,8 @@ def laptop_locked() -> bool:
 class WakeService:
     """Owned by the daemon. Uses the push-to-talk service for text, answer and voice."""
 
-    def __init__(self, cfg, voice, emit: Callable, privacy: Callable[[], bool]):
-        self.cfg, self.voice, self._emit, self._privacy = cfg, voice, emit, privacy
+    def __init__(self, cfg, voice, emit: Callable):
+        self.cfg, self.voice, self._emit = cfg, voice, emit
         self.ear = None
         self.print: dict | None = None
         self._speaker_model = None
