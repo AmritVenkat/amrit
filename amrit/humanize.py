@@ -35,6 +35,10 @@ TOOLS = {
     "task.ask_claude": "Giving Claude your prompt",
     "task.type": "Typing it in",
     "task.click": "Pressing the button",
+    "clipboard.read": "Reading what you copied",
+    "notes.search": "Searching your notes",
+    "notes.write": "Writing the note",
+    "obsidian.allow_notes": "Saving your Yes",
     "skills.stats": "Checking your learning stats",
 }
 

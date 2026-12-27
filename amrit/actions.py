@@ -64,6 +64,8 @@ def plan(card: dict) -> list[str]:
                 f"It will run: {p['prompt']}"]
     if kind == obsidian.KIND:
         return obsidian.plan(p)
+    if kind == obsidian.NOTES_KIND:
+        return obsidian.notes_plan(p)
     if kind == "claude_hooks":
         file = "~/.claude/settings.json"
         steps = [f"Change {file}" if p.get("exists") else f"Create {file}"]
@@ -160,6 +162,11 @@ async def execute(card: dict, home: Path, emit: Emit, idea_fn=None, machine=None
         if folder:
             done[-1] = f"memory now syncs with {folder}"
             await emit("file_write", "obsidian: connected", path=str(folder))
+    elif kind == obsidian.NOTES_KIND:
+        # this Yes covers later new notes in the same folder, until `obsidian disconnect`
+        await step("obsidian.allow_notes", obsidian.allow_notes, p["path"])
+        if done:
+            done[-1] = "I can now add notes to your Obsidian folder. Ask again for the one you wanted"
     elif kind == "claude_hooks":
         # path and command are worked out here, never taken from the card
         added = await step("claude.hooks", agent_bridge.install_hooks)
