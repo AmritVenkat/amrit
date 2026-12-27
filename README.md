@@ -449,6 +449,7 @@ The old Qt robot (`akshaya start --qt`) keeps its own hotkeys: **Ctrl+Alt+Space*
 
 Say or type several steps in one sentence, on the laptop or from the phone:
 
+- `open whatsapp and send hi to Kavish` (goes at once; see below)
 - `open file explorer, copy my OS notes and send them to Manohar on WhatsApp` (or Gmail)
 - `play Believer on Spotify`, `open youtube and search lofi beats`
 - `open claude and give this prompt: ...`
@@ -463,7 +464,11 @@ If two files or two people match, Akshaya asks which one. "The file" means the o
 File Explorer.
 
 - **People:** `save contact Manohar +91 98765 43210, j@example.com` in chat, or
-  `akshaya contacts list|add|rm`. Unknown numbers are asked for once and remembered.
+  `akshaya contacts list|add|rm`. A saved number always wins over WhatsApp's search.
+- **Plain WhatsApp messages go without a Yes.** If you never saved the person's number, Akshaya
+  types the name into WhatsApp's search, opens the first match and tells you who it went to.
+  Say `ask before sending messages` to get the Yes card back, or `send messages without asking`.
+  Files, emails and everything else always wait for your Yes.
 - **WhatsApp and Claude** need the desktop app, and the laptop unlocked. Gmail, Spotify, files
   and opening apps also work while it is locked.
 - Akshaya never types into command windows, never presses buy, pay or delete buttons, and never
