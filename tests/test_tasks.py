@@ -10,6 +10,7 @@ from amrit import actions, contacts, tasks
 from amrit.connectors import google as gg
 from tests.test_chat_actions import make, say
 
+REAL = tasks.Machine              # before the fixture hides it: used only for its own processes
 PLAN = "Turn the message into steps"
 
 
@@ -44,6 +45,9 @@ class Laptop:
         return ("secondvideo", "Another hit") if skip else self.video
 
     see = staticmethod(lambda: False)
+
+    def warm(self):
+        pass
 
     def has_link(self, scheme):
         return self.spotify
@@ -532,3 +536,56 @@ def test_card_text_for_every_screen(files):
     assert "hi there" in actions.plan({"kind": tasks.KIND, "title": "t",
                                        "payload": {"steps": [step]}})[0]
     assert actions.plan({"kind": "task", "title": "x", "payload": {"title": "x"}})[0].startswith("Google Task")
+
+
+@pytest.mark.parametrize("said, to, via, words", [
+    ("open whatsapp and send hi to kavish", "kavish", "whatsapp", "hi"),
+    ("Open what'sapp and send hi to Kavish", "Kavish", "whatsapp", "hi"),
+    ("send hi to kavish on whatsap", "kavish", "whatsapp", "hi"),
+    ("send hi to kavish", "kavish", "any", "hi"),
+    ("akshaya, please message kavish saying i am late", "kavish", "any", "i am late"),
+    ("whatsapp kavish: come at 5", "kavish", "whatsapp", "come at 5"),
+    ('send "os notes are ready" to kavish on whatsapp', "kavish", "whatsapp", "os notes are ready"),
+    ("send a message to Kavish Kumar on whatsapp saying good morning", "Kavish Kumar", "whatsapp",
+     "good morning"),
+])
+def test_plain_messages_need_no_model(said, to, via, words):
+    assert tasks.direct(said) == [{"do": "send", "to": to, "via": via, "file": "", "text": words}]
+    assert tasks.looks_like_task(said)
+
+
+@pytest.mark.parametrize("said", [
+    "send os notes to kavish", "send the file to kavish on whatsapp", "send it to kavish",
+    "send hi to kavish and mano", "send hi to kavish and play some music",
+    "open notepad and send hi to kavish", "send hi to kavish on instagram",
+    "open gmail and send hi to kavish on whatsapp", "send hi to my inbox",
+    "don't send hi to kavish", "how do i send hi to kavish", "send hi to kavish with the pdf",
+    "message kavish", "send hi to him", "message kavish saying hi and then open spotify",
+])
+def test_anything_unclear_goes_to_the_model(said):
+    assert not (tasks.looks_like_task(said) and tasks.direct(said))
+
+
+def test_a_plain_message_still_waits_for_a_yes():
+    d, model, _ = make()                       # this model knows no answer
+    d.tasks.m = Laptop()
+    contacts.save("Kavish", "+919876543210")
+    text = say(d, "open whatsapp and send hi to kavish")[-1]["text"]
+    assert "Waiting for your Yes" in text and '"hi"' in text and "919876543210" in text
+    assert d.tasks.m.did == []
+
+
+def test_the_spare_worker_is_used_once_and_does_not_stay(monkeypatch):
+    monkeypatch.setattr(tasks, "SPARE_S", 0.2)
+    m = REAL()
+    m.warm()
+    p = m._spare
+    m.warm()
+    assert m._spare is p                       # one spare, not one for each message
+    with pytest.raises(tasks.TaskError):
+        m.ui("no such job", 30)
+    assert p.returncode is not None and m._spare is None
+    m.warm()
+    q = m._spare
+    q.wait(10)                                 # nobody needed it
+    assert m._spare is None
