@@ -593,8 +593,9 @@ def describe(step: dict) -> str:
     """One line for the card: the exact file, person, address and words."""
     do = step["do"]
     if do == "send":
-        where = (f"WhatsApp {contacts.show_phone(step['phone'])}" if step["via"] == "whatsapp"
-                 else f"Gmail {step['email']}")
+        where = (f"Gmail {step['email']}" if step["via"] == "gmail" else
+                 f"WhatsApp {contacts.show_phone(step['phone'])}" if step.get("phone") else
+                 f"the first name WhatsApp's search shows for \"{step['search']}\"")
         what = []
         if step.get("path"):
             what.append(f"the file {_short(step['path'])} ({_size(step['stamp'][0])})")
@@ -711,9 +712,9 @@ def perform(step: dict, m: Machine) -> str:
             gg.send_mail(step["email"], step["subject"], step["text"], path)
             return f"Sent it to {step['name']} from your Gmail"
         # the text is also how the worker proves the right chat opened, so it is never empty
-        m.ui("whatsapp", 110, phone=step["phone"], text=step["text"],
-             **({"path": str(path)} if path else {}))
-        return f"Sent it to {step['name']} on WhatsApp"
+        got = m.ui("whatsapp", 110, text=step["text"], **({"path": str(path)} if path else {}),
+                   **({"phone": step["phone"]} if step.get("phone") else {"find": step["search"]}))
+        return f"Sent it to {got.get('to') or step['name']} on WhatsApp"
     except gg.NeedsLogin as e:
         raise TaskError(str(e)) from e
     except OSError as e:
@@ -788,6 +789,11 @@ _NO = re.compile(r"^\W*(no|nope|cancel|stop|never ?mind|leave it|don'?t(?: send)
 _YES = re.compile(r"^\W*(yes|yep|yeah|yes please|go ahead|do it|send it|yes,? send(?: it)?)\W*$", re.I)
 
 
+DIRECT = "whatsapp_direct"
+_ASK_FIRST = re.compile(r"\bask (?:me )?(?:first )?before (?:you )?(?:send|sending|message|messaging)\b", re.I)
+_JUST_SEND = re.compile(r"\b(?:send|message)\b.{0,30}\bwithout (?:asking|a yes|my yes|confirm\w*)\W*$", re.I)
+
+
 class Tasks:
     def __init__(self, daemon):
         self.d = daemon
@@ -798,6 +804,32 @@ class Tasks:
         self._last: dict[str, dict] = {}       # trigger -> the last request, for corrections
         self._music: dict = {}                 # what YouTube played last, for "another song"
         self._player = ""                      # where music last played, for "play X" alone
+
+    # ---- plain messages go without a card ---------------------------------------
+
+    def direct_on(self) -> bool:
+        return self.d.router.settings.get(DIRECT, True) is not False
+
+    def direct_switch(self, text: str, trigger: str) -> str | None:
+        """The reply when the message says whether plain WhatsApp messages need a Yes."""
+        if len(text) > 80:
+            return None
+        if _ASK_FIRST.search(text):
+            self.d.router.settings.set(DIRECT, False)
+            return "Okay, I'll ask for your Yes before every WhatsApp message."
+        if _JUST_SEND.search(text):
+            if trigger in ("phone", "app"):
+                return "That can only be changed at the laptop."
+            self.d.router.settings.set(DIRECT, True)
+            return ("Okay, plain WhatsApp messages go at once. Files, emails and everything else "
+                    "still wait for your Yes.")
+        return None
+
+    def _goes_now(self, rest: list[dict]) -> bool:
+        """One WhatsApp text in the user's own words, and nothing else: no Yes card."""
+        return (len(rest) == 1 and rest[0]["do"] == "send" and rest[0]["via"] == "whatsapp"
+                and not rest[0].get("path") and rest[0].get("typed") is True
+                and self.direct_on() and redact_obj(rest) == rest)
 
     # ---- looking at the screen ------------------------------------------------
 
@@ -918,6 +950,8 @@ class Tasks:
             steps = [{"do": "ask_claude", "prompt": prompt}]
         elif quick:
             steps = quick
+            for s in steps:
+                s["typed"] = _word_for_word(s, text)
             self._note(trigger, text, steps)
         else:
             got = await plan(text, last)
@@ -925,6 +959,8 @@ class Tasks:
             steps = validate(got, text) or (validate(got, text, asked) if last else [])
             if not steps:
                 return None
+            for s in steps:
+                s["typed"] = _word_for_word(s, text)
             if last and validate(got, text) != steps:       # it leaned on the earlier words
                 self._note(trigger, f"{asked} / {text}", steps)
             else:
@@ -975,6 +1011,8 @@ class Tasks:
             return None
 
         cut = next((i for i, s in enumerate(steps) if needs_yes(s)), len(steps))
+        if self._goes_now(steps[cut:]):
+            cut = len(steps)
         said: list[str] = []
         for s in steps[:cut]:
             name = f"task.{s['do']}"
@@ -987,14 +1025,14 @@ class Tasks:
                 rest = len(steps) - len(said)
                 if rest:
                     said.append(f"I did not do the other {rest} step(s)")
-                return _say(". ".join(said) + ".", _has_path(steps))
+                return _say(". ".join(said) + ".", _has_path(steps) or cut > 0 and steps[cut - 1]["do"] == "send")
             await emit("tool_result", f"{name} ok", tool=name)
             if s.get("video"):
                 self._music = {"query": s["query"], "ids": [*s["skip_ids"], s["video"]][-30:],
                                "title": s["title"]}
         rest = steps[cut:]
         if not rest:
-            return _say(". ".join(said) + ".", _has_path(steps))
+            return _say(". ".join(said) + ".", _has_path(steps) or cut > 0 and steps[cut - 1]["do"] == "send")
         payload = {"steps": rest, "made": time.time()}
         if redact_obj(payload) != payload:
             return _say("That looks like it holds a password or key, so I won't send it.", True)
@@ -1186,17 +1224,7 @@ class Tasks:
         if s["via"] == "any":
             s["via"] = "whatsapp" if s.get("phone") or not s.get("email") else "gmail"
         if s["via"] == "whatsapp" and not s.get("phone"):
-            def number(answer: str) -> bool:
-                m = contacts.PHONE.search(answer)
-                mail = contacts.EMAIL.search(answer)
-                if not m and not mail:
-                    return False
-                row = contacts.save(s["name"], m.group(0) if m else "", mail.group(0) if mail else "")
-                s.update(phone=row["phone"], email=row["email"], via="whatsapp" if m else "gmail")
-                return True
-
-            raise Ask(f"What is {s['name']}'s WhatsApp number, with the country code? I'll "
-                      "remember it. (Or give me an email address to use Gmail.)", number)
+            s["search"] = s["to"]              # no saved number: WhatsApp's own search finds them
         if s["via"] == "gmail" and not s.get("email"):
             self._email(s)
         if path:
@@ -1238,6 +1266,15 @@ class Tasks:
             raise Ask(f"Which address is {s['name']}'s?", take, [f"{n} <{e}>" for n, e in people],
                       private=True)
         raise Ask(f"What is {s['name']}'s email address? I'll remember it.", take)
+
+
+def _word_for_word(step: dict, text: str) -> bool:
+    """Is this message exactly what the user typed or said, in a short request? Long or pasted
+    text may hold someone else's words, so it keeps the card."""
+    words = " ".join(step.get("text", "").lower().split())
+    return (step["do"] == "send" and not step.get("file") and bool(words)
+            and len(text) <= 400 and "\n" not in text.strip()
+            and words in " ".join(text.lower().split()))
 
 
 def _is_this(query: str) -> bool:

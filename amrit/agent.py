@@ -338,7 +338,8 @@ class Agent:
             return run_id
 
         if self.tasks is not None and trigger in chat_actions.INTERACTIVE:
-            reply = self.tasks.screen_switch(user_text, trigger)
+            reply = (self.tasks.direct_switch(user_text, trigger)
+                     or self.tasks.screen_switch(user_text, trigger))
             if reply is None and screen.asks(user_text):
                 if self.tasks.screen_on():
                     return await self._look(user_text, send, emit, run_id)

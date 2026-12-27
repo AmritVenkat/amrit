@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from amrit import actions, contacts, tasks
+from amrit import actions, contacts, tasks, ui_worker
 from amrit.connectors import google as gg
 from tests.test_chat_actions import make, say
 
@@ -155,13 +155,14 @@ def test_one_conversation_cannot_answer_anothers_card(files, mailed):
 
 # ---- asking instead of guessing ------------------------------------------------
 
-def test_unknown_number_is_asked_and_remembered(files, mailed):
+def test_an_unsaved_name_is_searched_in_whatsapp(files, mailed):
     d, _ = setup(files, CHAIN)
-    assert "number" in text(say(d, FULL))
-    assert d.tasks.m.did == []                                # nothing starts half-way
-    assert "country code" in text(say(d, "12345678"))
-    assert "Waiting for your Yes" in text(say(d, "+91 98765 43210"))
-    assert contacts.find("manohar")[0]["phone"] == "919876543210"
+    out = text(say(d, FULL))                                  # a file: the card says what it will do
+    assert "first name WhatsApp's search shows" in out and "manohar" in out.lower()
+    assert "Waiting for your Yes" in out
+    say(d, "yes")
+    job, f = d.tasks.m.did[-1]
+    assert job == "whatsapp" and f["find"].lower() == "manohar" and "phone" not in f
 
 
 def test_two_files_are_asked_about(files, mailed):
@@ -178,7 +179,8 @@ def test_two_people_are_asked_about(files, mailed):
     contacts.save("Manohar R", "+919876543211")
     d, _ = setup(files, [send_step(text="hello")])
     assert "Which manohar" in text(say(d, "whatsapp manohar hello"))
-    assert "+919876543211" in text(say(d, "2"))
+    assert "Sent it to Manohar R" in text(say(d, "2"))
+    assert d.tasks.m.did[-1][1]["phone"] == "919876543211"
 
 
 def test_the_file_means_the_one_picked_in_explorer(files, mailed):
@@ -199,11 +201,12 @@ def test_secret_files_are_never_sent(files, mailed):
     assert d.approvals.list("pending") == []
 
 
-def test_moving_on_drops_the_question(files, mailed):
-    d, _ = setup(files, CHAIN)
-    say(d, FULL)
+def test_moving_on_drops_the_question(files, mailed, monkeypatch):
+    monkeypatch.setattr(gg, "find_people", lambda n, limit=5: [])
+    d, _ = setup(files, [send_step(text="hello", via="gmail")])
+    assert "email address" in text(say(d, "send hello to manohar on gmail"))
     say(d, "what is a mutex")
-    say(d, "+91 98765 43210")
+    say(d, "j@example.com")
     assert contacts.list_all() == [] and d.approvals.list("pending") == []
 
 
@@ -566,13 +569,74 @@ def test_anything_unclear_goes_to_the_model(said):
     assert not (tasks.looks_like_task(said) and tasks.direct(said))
 
 
-def test_a_plain_message_still_waits_for_a_yes():
+HI = "open whatsapp and send hi to kavish"
+
+
+def plain(saved=True):
     d, model, _ = make()                       # this model knows no answer
     d.tasks.m = Laptop()
-    contacts.save("Kavish", "+919876543210")
-    text = say(d, "open whatsapp and send hi to kavish")[-1]["text"]
-    assert "Waiting for your Yes" in text and '"hi"' in text and "919876543210" in text
+    if saved:
+        contacts.save("Kavish", "+919876543210")
+    return d
+
+
+@pytest.mark.parametrize("trigger", ["you", "voice", "app"])
+def test_a_plain_message_goes_at_once(trigger):
+    d = plain()
+    out = say(d, HI, trigger)
+    assert "Sent it to Kavish on WhatsApp" in text(out) and out[-1]["private"]
+    assert d.tasks.m.did == [("whatsapp", {"phone": "919876543210", "text": "hi"})]
+    assert d.approvals.list("pending") == []
+
+
+def test_a_plain_message_says_who_whatsapp_found():
+    d = plain(saved=False)
+    d.tasks.m.ui = lambda job, timeout=90, **f: d.tasks.m.did.append((job, f)) or {"to": "Kavish K"}
+    assert "Sent it to Kavish K on WhatsApp" in text(say(d, HI))
+    assert d.tasks.m.did == [("whatsapp", {"find": "kavish", "text": "hi"})]
+
+
+def test_asking_first_can_be_turned_back_on():
+    d = plain()
+    assert "ask for your Yes" in text(say(d, "ask before sending messages"))
+    out = text(say(d, HI))
+    assert "Waiting for your Yes" in out and '"hi"' in out and "919876543210" in out
     assert d.tasks.m.did == []
+    assert "at the laptop" in text(say(d, "send messages without asking", "app"))
+    assert "go at once" in text(say(d, "send messages without asking"))
+    say(d, HI)
+    assert len(d.tasks.m.did) == 1
+
+
+def test_only_plain_words_go_without_a_card():
+    ok = {"do": "send", "via": "whatsapp", "text": "hi", "typed": True}
+    d = plain()
+    assert d.tasks._goes_now([ok])
+    for bad in ({"via": "gmail"}, {"path": "C:/a.pdf"}, {"typed": False}, {"typed": None},
+                {"text": "my key is sk-ant-api03-" + "a" * 40}):
+        assert not d.tasks._goes_now([{**ok, **bad}])
+    assert not d.tasks._goes_now([ok, ok]) and not d.tasks._goes_now([])
+    word = tasks._word_for_word
+    assert word({"do": "send", "text": "come at 5"}, "tell kavish come at  5 on whatsapp")
+    assert not word({"do": "send", "text": "come at five"}, "tell kavish come at 5 on whatsapp")
+    assert not word({"do": "send", "text": "hi"}, "send this\nto kavish: hi")   # pasted text
+    assert not word({"do": "send", "text": "hi"}, "hi " * 200)
+
+
+def test_which_search_result_is_opened():
+    pick = ui_worker.first_match
+    assert pick([("Kavish College", 300), ("Kavish", 400)], "kavish") == 1     # the exact name
+    assert pick([("Old group", 100), ("Kavish K", 400), ("Kavish M", 300)], "kavish") == 2
+    assert pick([("Family", 100), ("Mom", 200)], "kavish") is None
+    assert pick([], "kavish") is None and pick([("Kavish", 1)], "?") is None
+
+
+def test_the_open_chat_must_be_the_one_clicked():
+    is_chat = ui_worker.is_chat_of
+    assert is_chat("Kavish", "type a message to kavish", "type a message to kavish")
+    assert not is_chat("Kavish", "type a message to my kavish", "type a message to my kavish")
+    assert is_chat("Kavish K", "type a message to kavish \u2728 k", "type a message to mom")
+    assert not is_chat("Kavish", "type a message to mom", "")
 
 
 def test_the_spare_worker_is_used_once_and_does_not_stay(monkeypatch):
