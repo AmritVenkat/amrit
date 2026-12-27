@@ -483,13 +483,13 @@ class Ear:
                  on_listen: Callable[[], None] = lambda: None,
                  on_quiet: Callable[[], None] = lambda: None):
         """`on_pause(blocks)`: silence after the name. "request" = it is already complete, "name"
-        = only the name was said, "" = can't tell. `on_name()` then answers it aloud, and once
+        = only the name was said, "later" = no idea yet, "" = no answer to it. `on_name()` then answers it aloud, and once
         `talking()` is over she listens again (`on_listen`), or gives up (`on_quiet`)."""
         self._spotter, self._busy, self._on_block = spotter, busy, on_block
         self._on_pause, self._on_name, self._talking = on_pause, on_name, talking
         self._on_listen, self._on_quiet = on_listen, on_quiet
         self._hold = self._again = False       # _hold: she answers her name; _again: then listens
-        self._tail = 0
+        self._tail, self._ask_at = 0, PAUSE
         self._on_wake, self._on_request, self._log_error = on_wake, on_request, log_error
         self._q: queue.Queue = queue.Queue(maxsize=100)
         self._halt = threading.Event()
@@ -591,6 +591,7 @@ class Ear:
             if self._on_wake(list(self._ring)):
                 self._request = list(self._ring)
                 self._spoke, self._silent, self._waited = False, 0, 0
+                self._ask_at = PAUSE
             else:
                 self._forget()
 
@@ -626,11 +627,13 @@ class Ear:
                 self._forget()
                 self._on_quiet()
                 return
-            if self._waited == PAUSE and not self._again:
+            if self._waited == self._ask_at and not self._again:
                 said = self._on_pause(self._request)
                 done = said == "request"
-                # sound piled up meanwhile (models still loading): don't talk over the user
-                if said == "name" and self._q.qsize() <= 3 and self._on_name():
+                # sound piled up meanwhile (a model was loading): hear it before talking over it
+                if said == "later" or (said == "name" and self._q.qsize() > 3):
+                    self._ask_at += 3
+                elif said == "name" and self._on_name():
                     self.follow_up()
                     return
         if done:
@@ -795,8 +798,10 @@ class WakeService:
     def _paused(self, blocks: list) -> str:
         """Silence after the name: the live words tell whether more than the name was said."""
         text = self.voice.live.text
-        if not text or self._prompted:
+        if self._prompted:
             return ""
+        if not text:                # the model is still loading, or found no words
+            return "later"
         if text != "Akshaya":
             return "request"
         try:        # a stranger gets no answer; a doubtful short clip just waits for the request

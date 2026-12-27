@@ -138,6 +138,15 @@ def test_unsure_what_was_said_waits_as_before():
     assert len(got.requests) == 1 and got.paused == 1
 
 
+def test_her_yes_waits_until_the_words_are_known():
+    e, got = name_only(said="later")
+    feed(e, (SOFT, 6))
+    assert got.paused == 3 and not got.asked and not got.requests
+    e._on_pause = lambda blocks: "name"
+    feed(e, (SOFT, 3))
+    assert got.asked == 1
+
+
 def test_a_request_is_cut_at_the_limit():
     e, got = ear()
     feed(e, (SOFT, 30), (NAME, 1), (LOUD, wake.MAX_BLOCKS + 5))
