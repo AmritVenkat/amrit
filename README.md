@@ -201,7 +201,8 @@ The first save or new note makes one Yes/No card, answered at the laptop. That Y
 you disconnect or connect another folder. The clipboard is read only when you ask for a save. A
 note that exists is never replaced: the new one gets a number. Keys and passwords are taken out,
 and remote images and plugin code in the text are made harmless. These notes never become facts
-in `Memory.md`. Hidden folders and notes with "password" or "secret" in the name are not searched.
+in `Memory.md`. Each new note starts with links to up to five related notes, picked on the laptop
+by the words they share, so Obsidian's graph (Ctrl+G) fills in. Older notes are not changed. Hidden folders and notes with "password" or "secret" in the name are not searched.
 With `[files] allow_cloud_snippets = true` a cloud model may read the passages and write the notes.
 
 In chat, `remember that ...` saves a note, naming a project ("what's left in Helm?") reads
