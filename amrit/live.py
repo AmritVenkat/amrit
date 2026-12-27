@@ -68,6 +68,12 @@ class LiveText:
         if q is not None:
             q.put(block)
 
+    def load(self) -> None:
+        """Ready before the first word."""
+        with self._lock:
+            if self._rec is None:
+                self._rec = load_recognizer()
+
     def end(self) -> None:
         q, self._q = self._q, None
         if q is not None:

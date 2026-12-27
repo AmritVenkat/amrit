@@ -110,6 +110,8 @@ class Daemon:
         self.wake = WakeService(cfg, self.voice, self.log.emit)
         self.wake.protect = _owner_only
         self.voice.on_unload = self.wake.free_speaker_model
+        self.voice.keep_ready = lambda: self.wake.on
+        self.voice.on_ready = self.wake.warm
         self.voice.on_partial = self.wake.partial
         self.voice.on_level = self.wake.level
         self.voice.on_speaking = self.wake.speaking

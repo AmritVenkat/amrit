@@ -21,6 +21,7 @@ from tests.test_voice_service import fakes, run  # noqa: F401  (fixture)
 
 LOUD = np.full(wake.BLOCK, 0.2, "float32")
 SOFT = np.full(wake.BLOCK, 0.0005, "float32")
+CLAP = np.full(wake.BLOCK, 0.9, "float32")
 NAME = np.full(wake.BLOCK, 0.3, "float32")      # the fake spotter hears the name in this
 ME, OTHER = np.array([1.0, 0.0], "float32"), np.array([0.0, 1.0], "float32")
 
@@ -145,6 +146,46 @@ def test_her_yes_waits_until_the_words_are_known():
     e._on_pause = lambda blocks: "name"
     feed(e, (SOFT, 3))
     assert got.asked == 1
+
+
+def test_the_text_is_begun_in_the_pause_and_dropped_if_the_user_goes_on():
+    lulls = []
+    e, got = ear()
+    e._on_lull = lulls.append
+    feed(e, (SOFT, 30), (NAME, 1), (LOUD, 10), (SOFT, wake.LULL))
+    assert len(lulls) == 1 and np.isclose(lulls[0], 0.2).sum() == 10 * wake.BLOCK
+    feed(e, (LOUD, 2), (SOFT, wake.END_SILENCE))
+    assert lulls[1] is None and len(lulls) == 3 and len(got.requests) == 1
+    assert np.isclose(lulls[2], 0.2).sum() == 12 * wake.BLOCK
+
+
+def test_two_claps_open_the_ear_for_a_request():
+    calls = []
+    e, got = ear()
+    e._on_clap = lambda: calls.append(1) or True
+    e._claps = SimpleNamespace(feed=lambda b: b is CLAP, reset=lambda: None)
+    feed(e, (SOFT, 30), (CLAP, 1), (LOUD, 10), (SOFT, wake.END_SILENCE))
+    assert calls == [1] and got.wakes == 0 and len(got.requests) == 1
+    got.busy = True                 # she speaks, or the key is held
+    feed(e, (CLAP, 1))
+    assert calls == [1]
+
+
+@pytest.mark.parametrize("text,called", [
+    ("Akshaya, play", True), ("Oxha place a song", True), ("A chia what time", True),
+    ("Ashier what time is it", True), ("Can I have it", False), ("What time is it", False),
+    ("So permit me", False), ("", False),
+])
+def test_rough_words_that_can_be_the_name(text, called):
+    assert wake.sounds_called(text) is called
+
+
+def test_bad_spellings_from_an_early_recording_are_not_listened_for(monkeypatch):
+    seen = []
+    monkeypatch.setattr(wake, "usable_spellings", lambda s: seen.extend(s) or (_ for _ in ()).throw(OSError()))
+    with pytest.raises(OSError):
+        wake.Spotter(["▁CAN ▁I", "▁CHA N CE", "▁SO ▁PER M IT", "▁O X IA"])
+    assert seen == [*wake.SPELLINGS, "▁O X IA"]
 
 
 def test_a_request_is_cut_at_the_limit():
@@ -470,6 +511,72 @@ def test_calling_her_gets_a_yes_and_then_the_request_is_answered(hands):
         assert hands.fakes.speaker.said[0] in PROMPTS and len(hands.fakes.speaker.said) == 2
         assert len(hands.fakes.whisper.samples) == 1        # the name itself never needed Whisper
         assert [m["text"] for m in seen if m["type"] == "transcript"] == ["What is the plan?"]
+
+    run(hands.fakes, fn)
+
+
+def test_talk_without_the_name_goes_nowhere(hands):
+    hands.fakes.whisper.text = "Can I have the plan?"
+    hands.rec.WORDS = "AND CAN I HAVE THE PLAN".split()
+
+    async def fn(d):
+        await client.call("wake_set", {"on": True})
+        await one_turn(hands, *ASK, until=("idle",))
+        assert not hands.fakes.model.seen and not hands.fakes.speaker.said
+        logged = [e["summary"] for e in d.log.query(limit=30)]
+        assert any("it wasn't" in s for s in logged) and not any("plan" in s for s in logged)
+
+    run(hands.fakes, fn)
+
+
+def test_the_text_made_in_the_pause_is_used_once(hands):
+    async def fn(d):
+        await client.call("wake_set", {"on": True})
+        await one_turn(hands, *ASK)
+        assert len(hands.fakes.whisper.samples) == 1 and len(hands.fakes.model.seen) == 1
+        # it was begun before the end: the last blocks of silence are not in it
+        assert hands.fakes.whisper.samples[0] < (wake.PREROLL + 8 + wake.END_SILENCE) * wake.BLOCK
+
+    run(hands.fakes, fn)
+
+
+def test_two_claps_then_only_my_voice_is_answered(hands):
+    hands.fakes.whisper.text = "What is the plan?"
+
+    async def fn(d):
+        await client.call("wake_set", {"on": True})
+        d.wake.ear._claps = SimpleNamespace(feed=lambda b: b[0] > 0.8, reset=lambda: None)
+        await one_turn(hands, (SOFT, 20), (CLAP, 1), (LOUD, 8), (SOFT, 15))
+        assert len(hands.fakes.model.seen) == 1 and hands.fakes.speaker.said[0] not in PROMPTS
+        hands.voice.who = OTHER
+        d.voice._speaker.speaking = False
+        await one_turn(hands, (SOFT, 20), (CLAP, 1), (LOUD, 8), (SOFT, 15), until=("ignored",))
+        assert len(hands.fakes.model.seen) == 1 and len(hands.fakes.whisper.samples) == 1
+
+    run(hands.fakes, fn)
+
+
+def test_models_stay_ready_only_with_memory_to_spare(hands, monkeypatch):
+    free = [8.0]
+    monkeypatch.setattr("amrit.voice_service.free_gb", lambda: free[0])
+
+    async def fn(d):
+        await d.voice.look_after_model()
+        assert d.voice._model is None               # hands-free is off
+        await client.call("wake_set", {"on": True})
+        free[0] = 2.0
+        await d.voice.look_after_model()
+        assert d.voice._model is None               # too tight to load
+        free[0] = 8.0
+        await d.voice.look_after_model()
+        assert d.voice._model is not None and hands.rec.loads == 1
+        d.voice.clock = lambda: time.monotonic() + 99999
+        free[0] = 2.0
+        await d.voice.look_after_model()
+        assert d.voice._model is not None           # staying needs less room than loading
+        free[0] = 1.0
+        await d.voice.look_after_model()
+        assert d.voice._model is None               # other programs need it
 
     run(hands.fakes, fn)
 

@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import gc
 import math
+import os
 import queue
 import random
 import re
@@ -180,6 +181,21 @@ class SapiSpeaker:
                 self._on_error(e)
 
 
+def free_gb() -> float:
+    """Memory nobody uses right now."""
+    if os.name != "nt":
+        return 0.0
+    import ctypes
+
+    class Status(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_ulong), ("load", ctypes.c_ulong),
+                    *((n, ctypes.c_ulonglong) for n in "total free page page_free virt virt_free ext".split())]
+
+    s = Status(size=ctypes.sizeof(Status))
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s))
+    return s.free / 2 ** 30
+
+
 def make_speaker(rate: int, voice_name: str, on_error: Callable[[Exception], None]):
     return SapiSpeaker(rate, voice_name, on_error)
 
@@ -243,6 +259,8 @@ class VoiceService:
         self._history: list[dict] = []
         self._history_at = 0.0
         self.on_unload: Callable[[], None] = lambda: None
+        self.keep_ready: Callable[[], bool] = lambda: False     # hands-free is on
+        self.on_ready: Callable[[], None] = self.warm           # loads all it needs
         self.on_partial: Callable[[str], None] = lambda text: None
         self.on_level: Callable[[float], None] = lambda level: None
         self.on_speaking: Callable[[bool, str], None] = lambda on, text: None
@@ -336,15 +354,18 @@ class VoiceService:
         await send({"type": "voice", "state": "thinking"})
         await self._turn(chunks, gen, send, cleanup)
 
-    async def answer_clip(self, audio, send, text_of, hotwords: str = "") -> None:
-        """A finished recording from the wake word: same turn as push-to-talk."""
+    async def answer_clip(self, audio, send, text_of, hotwords: str = "",
+                          raw: str | None = None) -> None:
+        """A finished recording from the wake word: same turn as push-to-talk. `raw`: its text,
+        when that was already made while the user paused."""
         self._gen += 1
         self._hush()
-        await self._turn([audio], self._gen, send, text_of, hotwords)
+        await self._turn([audio], self._gen, send, text_of, hotwords, raw)
 
-    async def _turn(self, chunks: list, gen: int, send, text_of, hotwords: str = "") -> None:
-        text = ""
-        if sum(len(c) for c in chunks) >= SAMPLE_RATE * MIN_SECONDS:
+    async def _turn(self, chunks: list, gen: int, send, text_of, hotwords: str = "",
+                    raw: str | None = None) -> None:
+        text = text_of(raw) if raw is not None else ""
+        if raw is None and sum(len(c) for c in chunks) >= SAMPLE_RATE * MIN_SECONDS:
             try:
                 if self._model is None:
                     await send({"type": "voice", "state": "loading"})
@@ -406,6 +427,9 @@ class VoiceService:
     def warm(self) -> None:
         self._load()
 
+    def text_of_clip(self, audio, hotwords: str = "") -> str:
+        return self._transcribe([audio], hotwords)
+
     def _transcribe(self, chunks: list, hotwords: str = "") -> str:
         import numpy as np
 
@@ -437,7 +461,23 @@ class VoiceService:
     async def unload_loop(self) -> None:
         while True:
             await asyncio.sleep(UNLOAD_CHECK_S)
-            self.unload_if_idle()
+            await self.look_after_model()
+
+    async def look_after_model(self) -> None:
+        """Keep the speech models ready while hands-free is on and memory is plentiful; else let
+        them go when idle. Loading takes about 300 MB, so it needs more room than staying."""
+        need = self.cfg.voice_keep_ready_gb
+        if need > 0 and self.cfg.voice_unload_minutes > 0 and self.keep_ready():
+            free = await asyncio.to_thread(free_gb)
+            if self._model is not None and free >= need - 1:
+                return
+            if self._model is None and free >= need:
+                try:
+                    await asyncio.to_thread(self.on_ready)
+                except Exception as e:      # the next request reports it
+                    self._log_error(f"voice: getting ready: {type(e).__name__}")
+                return
+        self.unload_if_idle()
 
     # ---- speaking -----------------------------------------------------------
 

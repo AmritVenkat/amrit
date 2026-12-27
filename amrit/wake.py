@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -35,6 +36,7 @@ from typing import Callable
 import numpy as np
 
 from amrit import config
+from amrit.clap import Claps
 from amrit.voice import SAMPLE_RATE, cleanup
 
 BLOCK = SAMPLE_RATE // 10          # 100 ms
@@ -43,6 +45,7 @@ LEAD = 5                           # blocks replayed when sound starts after sil
 HANG = 12                          # blocks the spotter keeps listening after sound stops
 END_SILENCE = 11                   # blocks of silence that end a request
 WAIT_FOR_SPEECH = 45               # blocks to wait after the name for a request to begin
+LULL = 3                           # blocks of silence after which the text is already begun
 PAUSE = 12                         # blocks of silence after the name before she answers to it
 ECHO = 2                           # blocks dropped after she spoke: the room still rings
 MAX_BLOCKS = 200                   # a request is at most 20 s
@@ -214,7 +217,8 @@ class Spotter:
     def __init__(self, extra: list[str]):
         import sherpa_onnx
 
-        words = usable_spellings([*SPELLINGS, *extra])
+        # again through the filter: early recordings saved things like "can I"
+        words = usable_spellings([*SPELLINGS, *own_spellings(extra)])
         fd, name = tempfile.mkstemp(suffix=".txt")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -341,6 +345,15 @@ def strip_name(text: str, anywhere: bool = False) -> tuple[str, bool]:
             if len(part) == n and _like_name("".join(w.group() for w in part)):
                 return text[part[-1].end():].lstrip(" ,.!?;:-…"), True
     return text, False
+
+
+_ROUGH_NAME = re.compile(r"(?:(?:hey|ok|okay|hi) )?(?:[aou]\w{0,2} ?)?(?:x|ksh|cksh|sh|ch)\w{0,4}[aer]\b")
+
+
+def sounds_called(live_text: str) -> bool:
+    """Do the rough live words begin with something like the name ("Oxha", "A chia")?"""
+    text = live_text.lower()
+    return strip_name(text)[1] or bool(_ROUGH_NAME.match(text))
 
 
 def own_spellings(heard: list[str]) -> list[str]:
@@ -481,10 +494,17 @@ class Ear:
                  on_name: Callable[[], bool] = lambda: False,
                  talking: Callable[[], bool] = lambda: False,
                  on_listen: Callable[[], None] = lambda: None,
-                 on_quiet: Callable[[], None] = lambda: None):
+                 on_quiet: Callable[[], None] = lambda: None,
+                 on_lull: Callable = lambda audio: None,
+                 on_clap: Callable[[], bool] | None = None):
         """`on_pause(blocks)`: silence after the name. "request" = it is already complete, "name"
         = only the name was said, "later" = no idea yet, "" = no answer to it. `on_name()` then answers it aloud, and once
-        `talking()` is over she listens again (`on_listen`), or gives up (`on_quiet`)."""
+        `talking()` is over she listens again (`on_listen`), or gives up (`on_quiet`).
+        `on_lull(audio)`: the request may be over, its text can be begun; `on_lull(None)`: it
+        went on after all. `on_clap()`: two claps; True = listen for a request."""
+        self._on_lull, self._on_clap = on_lull, on_clap
+        self._claps = Claps()
+        self._lull = False
         self._spotter, self._busy, self._on_block = spotter, busy, on_block
         self._on_pause, self._on_name, self._talking = on_pause, on_name, talking
         self._on_listen, self._on_quiet = on_listen, on_quiet
@@ -575,10 +595,17 @@ class Ear:
         if self._busy():        # push-to-talk, an answer under way, or Akshaya is speaking
             if self._ring or self._request is not None:
                 self._forget()
+                self._claps.reset()
             return
         sound = self._level.speech(block)
         if self._request is not None:
             self._collect(block, sound)
+            return
+        if self._on_clap is not None and self._claps.feed(block):
+            self._forget()
+            if self._on_clap():
+                self._tail, self._hold = 0, True
+                self._resume()
             return
         was_quiet = self._quiet >= HANG
         self._ring.append(block)
@@ -591,7 +618,7 @@ class Ear:
             if self._on_wake(list(self._ring)):
                 self._request = list(self._ring)
                 self._spoke, self._silent, self._waited = False, 0, 0
-                self._ask_at = PAUSE
+                self._ask_at, self._lull = PAUSE, False
             else:
                 self._forget()
 
@@ -606,7 +633,7 @@ class Ear:
                 return False
             self._request = self._request or []       # the name stays, for the voice check
             self._spoke, self._silent, self._waited = False, 0, 0
-            self._hold, self._again = False, True
+            self._hold, self._again, self._lull = False, True, False
             self._on_listen()
         else:
             self._forget()              # the talk key was pressed meanwhile
@@ -621,6 +648,12 @@ class Ear:
         self._spoke = self._spoke or (sound and self._waited > 2)
         if self._spoke:
             done = self._silent >= END_SILENCE or len(self._request) >= MAX_BLOCKS
+            if self._lull and sound:
+                self._lull = False
+                self._on_lull(None)
+            elif not self._lull and self._silent == LULL and not done:
+                self._lull = True
+                self._on_lull(np.concatenate(self._request))
         else:
             done = self._waited >= WAIT_FOR_SPEECH
             if done and self._again:
@@ -668,7 +701,9 @@ class WakeService:
         self._speaker_lock = threading.Lock()
         self._loop: asyncio.AbstractEventLoop | None = None
         self._turn: asyncio.Task | None = None
-        self._empty = False
+        self._empty = self._unnamed = False
+        self._guess: concurrent.futures.Future | None = None     # (match, text) begun in a pause
+        self._pool = concurrent.futures.ThreadPoolExecutor(1, "amrit-guess")
         self._prompted = False          # she already answered to her name in this turn
         self._pending = False           # the ear handed over a request that has not ended yet
         self._watchers: set[asyncio.Queue] = set()
@@ -771,7 +806,8 @@ class WakeService:
                        self.voice.heard, self._paused, self._prompt,
                        lambda: ((self._pending or self.voice.speaking)
                                 and not self.voice.listening),
-                       self._listen_again, self._nothing)
+                       self._listen_again, self._nothing, self._maybe_over,
+                       self._clapped if self.cfg.wake_clap else None)
         self.ear.start()
 
     def _stop_ear(self) -> None:
@@ -789,11 +825,32 @@ class WakeService:
     def _heard_name(self, blocks: list) -> bool:
         if laptop_locked():
             return False
-        self._prompted = False
+        self._prompted, self._guess = False, None
         self.voice.live.begin(blocks, called=True)
         self._loop.call_soon_threadsafe(self._tell, {"type": "voice", "state": "listening"})
         threading.Thread(target=self._warm, name="amrit-wake-warm", daemon=True).start()
         return True
+
+    def _clapped(self) -> bool:
+        """Two claps: listen at once, without a spoken answer. Anybody can clap, so what is said
+        next still has to be in the owner's voice."""
+        if laptop_locked():
+            return False
+        self._prompted, self._guess = True, None
+        self._emit("system", "two claps: listening", trigger="voice")
+        threading.Thread(target=self._warm, name="amrit-wake-warm", daemon=True).start()
+        return True
+
+    def _maybe_over(self, audio) -> None:
+        """The user paused: check the voice and begin the text now, so it is there when the
+        pause turns out to be the end."""
+        self._guess = None if audio is None else self._pool.submit(self._guess_text, audio)
+
+    def _guess_text(self, audio) -> tuple:
+        score = self._score(audio) if self.cfg.wake_only_my_voice else 1.0
+        if self.cfg.wake_only_my_voice and score < self.print["threshold"]:
+            return score, None          # no text is ever made of another voice
+        return score, self.voice.text_of_clip(audio, "Akshaya")
 
     def _paused(self, blocks: list) -> str:
         """Silence after the name: the live words tell whether more than the name was said."""
@@ -828,6 +885,13 @@ class WakeService:
         self._pending = True
         self.voice.live.end()
         self._loop.call_soon_threadsafe(self._begin, audio)
+
+    def warm(self) -> None:
+        """Everything a request needs, loaded before there is one."""
+        self.voice.live.load()
+        if self.cfg.wake_only_my_voice:
+            self._speaker()
+        self.voice.warm()
 
     def _warm(self) -> None:
         """Load both models while the user is still talking."""
@@ -866,8 +930,15 @@ class WakeService:
 
     async def _answer(self, audio) -> None:
         self._tell({"type": "voice", "state": "thinking"})
+        guess, self._guess, score, raw = self._guess, None, None, None
+        if guess is not None:
+            try:
+                score, raw = await asyncio.wrap_future(guess)
+            except Exception:           # then it is done again below, and that one reports it
+                score = raw = None
         if self.cfg.wake_only_my_voice:
-            score = await asyncio.to_thread(self._score, audio)
+            if score is None:
+                score = await asyncio.to_thread(self._score, audio)
             if score < self.print["threshold"]:
                 self._emit("system", "heard my name in a voice that isn't yours: ignored",
                            trigger="voice", match=round(score, 2))
@@ -875,11 +946,20 @@ class WakeService:
                 return
 
         def text_of(raw: str) -> str:
-            return cleanup(strip_name(raw, anywhere=True)[0])
+            rest, named = strip_name(raw, anywhere=True)
+            # the spotter guesses generously. Unless Whisper or the live words heard the name as
+            # well, this was other talk, and it goes nowhere
+            if not (named or self._prompted or sounds_called(self.voice.live.text)):
+                self._unnamed = True
+                return ""
+            return cleanup(rest)
 
-        self._empty = False
-        await self.voice.answer_clip(audio, self._send, text_of, hotwords="Akshaya")
-        if self._empty:
+        self._empty = self._unnamed = False
+        await self.voice.answer_clip(audio, self._send, text_of, hotwords="Akshaya", raw=raw)
+        if self._unnamed:
+            self._emit("system", "thought I heard my name, but it wasn't: ignored", trigger="voice")
+            self._tell({"type": "voice", "state": "idle"})
+        elif self._empty:
             ear = self.ear
             if ear is not None and not self._prompted and self._prompt():
                 ear.follow_up()
@@ -937,4 +1017,5 @@ class WakeService:
     def close(self) -> None:
         if self._turn:
             self._turn.cancel()
+        self._pool.shutdown(wait=False, cancel_futures=True)
         self._stop_ear()

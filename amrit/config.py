@@ -100,6 +100,9 @@ rate = 1
 voice_name = ""
 # Free the speech model's RAM after this many idle minutes (0 = right after each use)
 unload_minutes = 10
+# While hands-free is on, keep it ready instead (about 300 MB) as long as this much memory is
+# free, so the first request is as quick as the next one. 0 = never keep it.
+keep_ready_free_gb = 2.5
 # Old Qt robot only (akshaya start --qt): ask Akshaya / type into the focused app
 ask_hotkey = "ctrl+alt+space"
 dictate_hotkey = "ctrl+alt+d"
@@ -205,6 +208,8 @@ nudge_hour = 19
 enabled = false
 # Only answer the voice recorded with: akshaya wake enroll
 only_my_voice = true
+# Two claps wake her too. What is said next must still be in your voice.
+clap = true
 
 [daemon]
 # 0 = pick a free port automatically
@@ -308,6 +313,8 @@ class Config:
     voice_unload_minutes: float = 10
     wake_enabled: bool = False
     wake_only_my_voice: bool = True
+    wake_clap: bool = True
+    voice_keep_ready_gb: float = 2.5
     robot_lightning: bool = True
     vault_auto_lock: float = 10.0
     web_search: bool = True
@@ -488,6 +495,8 @@ def load() -> Config:
         voice_unload_minutes=float(vo.get("unload_minutes", 10)),
         wake_enabled=raw.get("wake", {}).get("enabled") is True,
         wake_only_my_voice=raw.get("wake", {}).get("only_my_voice") is not False,
+        wake_clap=raw.get("wake", {}).get("clap") is not False,
+        voice_keep_ready_gb=float(vo.get("keep_ready_free_gb", 2.5)),
         robot_lightning=bool(raw.get("robot", {}).get("lightning", True)),
         vault_auto_lock=float(raw.get("vault", {}).get("auto_lock_minutes", 10)),
         web_search=bool(raw.get("tools", {}).get("web_search", True)),
