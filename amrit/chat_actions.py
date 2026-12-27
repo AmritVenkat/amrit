@@ -15,11 +15,12 @@ from datetime import date, timedelta
 
 from amrit import jobs, recipes, skills
 from amrit.actions import find_date
+from amrit.wake import WakeError
 
 DECK_KEYS = ("play_pause", "next_track", "prev_track", "vol_up", "vol_down", "mute", "lock")
 ACTIONS = ("timer_start", "timer_stop", "local_only", "recipe_run", "job_add", "job_pause",
            "job_resume", "job_delete", "card_answer", "deck", "skill_add", "skill_log",
-           "skill_status")
+           "skill_status", "wake_listen")
 # only a person at a keyboard, mic or their own phone: never a recipe, job or schedule
 INTERACTIVE = frozenset({"you", "voice", "robot", "phone", "app"})
 # what the phone app's own protocol can't do, chat from it can't either
@@ -38,6 +39,7 @@ to do ONE of these actions now. Return ONLY JSON: {{"action": str, "args": {{...
 - "skill_add": {{"name": str}} (add a skill the user wants to learn)
 - "skill_log": {{"skill": str}} (the user says they spent time learning a skill)
 - "skill_status": {{"skill": str}} (start, pause, resume or finish a skill)
+- "wake_listen": {{"on": bool}} (listening for its name "Akshaya", hands-free / wake word)
 - "none": {{}} for questions, explanations, reminders, tasks, calendar and everything else
 Saved recipes: {recipes}"""
 
@@ -54,6 +56,7 @@ ACTION_LIKE = re.compile(
     r"|\b(approve|accept|reject|decline)\b.{0,60}\b(card|#\d)|\bsay (yes|no) to\b"
     r"|\bmark\b.{0,80}\b(yes|no)\b|" + _POLITE + r"(yes|no) (to|for) (card|#)"
     r"|\b(next|previous|prev) (track|song)\b|\bvolume\b|\block (my|the|this) (laptop|screen|pc|computer)\b"
+    r"|\b(start|stop|quit) listening\b"
     r"|\b(add|create|new)\b.{0,20}\bskill\b"
     r"|" + _POLITE + r"log\b.{0,60}(\d\s*(m|mins?|minutes?|h|hrs?|hours?)\b|\b(half )?an hour\b)",
     re.I)
@@ -212,6 +215,12 @@ def validate(obj, text: str, today: date | None = None) -> tuple[str, dict] | No
         if re.search(r"\b(on|enable|start|go)\b", text, re.I):
             return action, {"on": True}
         return None
+    if action == "wake_listen":
+        if not re.search(r"\b(listen(ing)?|wake ?word|hands[- ]?free|your name)\b", text, re.I):
+            return None
+        if re.search(r"\b(off|disable|stop|end|quit)\b", text, re.I):
+            return action, {"on": False}
+        return (action, {"on": True}) if re.search(r"\b(on|enable|start)\b", text, re.I) else None
     if action == "recipe_run":
         name = args.get("name")
         return (action, {"name": name}) if isinstance(name, str) and name.strip() else None
@@ -321,6 +330,16 @@ async def execute(daemon, action: str, args: dict, by: str) -> dict:
         if now != args["on"]:
             return _res(False, "Local-only mode is forced on in config.toml, so it stays on.")
         return _res(True, f"Local-only mode is now {'ON' if now else 'off'}.")
+    if action == "wake_listen":
+        if args["on"] and by in ("app", "phone"):
+            return _res(False, "The microphone can only be switched on at the laptop. You can "
+                               "switch it off from here.")
+        try:
+            await daemon.wake.set(args["on"], by=by)
+        except (WakeError, ValueError, OSError) as e:
+            return _res(False, str(e))
+        return _res(True, 'Listening for "Akshaya" now.' if args["on"]
+                    else 'Stopped listening for "Akshaya". The microphone is off.')
     if action == "recipe_run":
         rec = _find_recipe(args["name"])
         if rec is None:

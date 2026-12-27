@@ -33,6 +33,7 @@ NEED_EXTRAS = 'Voice needs extra packages: pip install -e ".[voice]"'
 
 # SAPI SpeechVoiceSpeakFlags
 _ASYNC, _PURGE, _NOT_XML = 1, 2, 16
+_RUNNING = 2                       # SpeechRunState: still talking
 
 
 class VoiceError(Exception):
@@ -69,8 +70,9 @@ def load_whisper(model: str, allow_download: bool):
     return WhisperModel(model, **kw)
 
 
-def transcribe(model, audio) -> str:
-    segments, _ = model.transcribe(audio, language="en", vad_filter=True, beam_size=1)
+def transcribe(model, audio, hotwords: str = "") -> str:
+    extra = {"hotwords": hotwords} if hotwords else {}
+    segments, _ = model.transcribe(audio, language="en", vad_filter=True, beam_size=1, **extra)
     return " ".join(s.text.strip() for s in segments).strip()
 
 
@@ -114,10 +116,12 @@ class SapiSpeaker:
         self._q: queue.Queue = queue.Queue()
         self._args = (rate, voice_name)
         self._on_error = on_error
+        self.speaking = False
         self._thread = threading.Thread(target=self._run, name="amrit-tts", daemon=True)
         self._thread.start()
 
     def speak(self, text: str) -> None:
+        self.speaking = True      # at once: the wake word must not hear the first syllable
         self._q.put(text)
 
     def stop(self) -> None:
@@ -135,12 +139,24 @@ class SapiSpeaker:
             comtypes.CoInitialize()
             voice = _sapi(*self._args)
         except Exception as e:
+            self.speaking = False
             self._on_error(e)
             return
-        while (text := self._q.get()) is not None:
+        while True:
+            try:
+                text = self._q.get(timeout=0.2 if self.speaking else None)
+            except queue.Empty:
+                try:
+                    self.speaking = voice.Status.RunningState == _RUNNING
+                except Exception:
+                    self.speaking = False
+                continue
+            if text is None:
+                return
             try:
                 voice.Speak(text, _ASYNC | _PURGE | _NOT_XML)
             except Exception as e:
+                self.speaking = False
                 self._on_error(e)
 
 
@@ -206,12 +222,17 @@ class VoiceService:
         self._speaker = None
         self._history: list[dict] = []
         self._history_at = 0.0
+        self.on_unload: Callable[[], None] = lambda: None
 
     # ---- recording -------------------------------------------------------
 
     @property
     def listening(self) -> bool:
         return self._stream is not None
+
+    @property
+    def speaking(self) -> bool:
+        return bool(getattr(self._speaker, "speaking", False))
 
     async def start(self, send) -> None:
         async with self._lock:
@@ -271,6 +292,15 @@ class VoiceService:
             await send({"type": "error", "message": "Not listening"})
             return
         await send({"type": "voice", "state": "thinking"})
+        await self._turn(chunks, gen, send, cleanup)
+
+    async def answer_clip(self, audio, send, text_of, hotwords: str = "") -> None:
+        """A finished recording from the wake word: same turn as push-to-talk."""
+        self._gen += 1
+        self._hush()
+        await self._turn([audio], self._gen, send, text_of, hotwords)
+
+    async def _turn(self, chunks: list, gen: int, send, text_of, hotwords: str = "") -> None:
         text = ""
         if sum(len(c) for c in chunks) >= SAMPLE_RATE * MIN_SECONDS:
             try:
@@ -278,7 +308,7 @@ class VoiceService:
                     await send({"type": "voice", "state": "loading"})
                     await asyncio.to_thread(self._load)
                     await send({"type": "voice", "state": "thinking"})
-                text = cleanup(await asyncio.to_thread(self._transcribe, chunks))
+                text = text_of(await asyncio.to_thread(self._transcribe, chunks, hotwords))
             except Exception as e:
                 message = (str(e) if isinstance(e, VoiceError) else NEED_EXTRAS
                            if isinstance(e, ImportError) else
@@ -331,14 +361,17 @@ class VoiceService:
             self._used = self.clock()
             return self._model
 
-    def _transcribe(self, chunks: list) -> str:
+    def warm(self) -> None:
+        self._load()
+
+    def _transcribe(self, chunks: list, hotwords: str = "") -> str:
         import numpy as np
 
         audio = np.concatenate(chunks)
         model = self._load()
         with self._model_lock:
             try:
-                return transcribe(model, audio)
+                return transcribe(model, audio, hotwords)
             finally:
                 self._used = self.clock()
                 if self.cfg.voice_unload_minutes <= 0:
@@ -354,6 +387,7 @@ class VoiceService:
             self._model = None
         finally:
             self._model_lock.release()
+        self.on_unload()
         gc.collect()
         return True
 

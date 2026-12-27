@@ -36,6 +36,7 @@ from amrit.redact import redact
 from amrit.remote import RemoteLink
 from amrit.vault import Vault
 from amrit.voice_service import VoiceService, key_label
+from amrit.wake import WakeError, WakeService
 from amrit.router import Router
 from amrit.untrusted import esc
 
@@ -104,6 +105,8 @@ class Daemon:
         self.voice = VoiceService(                       # push-to-talk for the desktop robot
             cfg, self._m_chat, lambda: self.router.privacy,
             lambda why: self.log.emit("error", why, ok=False, trigger="voice"))
+        self.wake = WakeService(cfg, self.voice, self.log.emit, lambda: self.router.privacy)
+        self.voice.on_unload = self.wake.free_speaker_model
 
     async def start(self) -> int:
         self._server = await asyncio.start_server(
@@ -127,6 +130,7 @@ class Daemon:
         self._spawn(self._obsidian_loop())
         self._spawn(self._vault_watch())
         self._spawn(self.voice.unload_loop())
+        self._spawn(self.wake.start())
         if os.name == "nt" and self.cfg.keep_awake_plugged:
             self._spawn(self._keep_awake())
         if self.cfg.ntfy_topic and self.cfg.phone_approvals:
@@ -151,6 +155,7 @@ class Daemon:
                 pass
         for t in list(self._tasks):
             t.cancel()
+        self.wake.close()
         self.voice.close()
         await self.remote.close()
         if self.telegram:
@@ -837,6 +842,9 @@ class Daemon:
                      f"{self.cfg.whisper_model} on this laptop; spoken answers "
                      f"{'on' if self.cfg.voice_speak else 'off'})"
                      if self.cfg.voice_enabled else "Voice: off ([voice] enabled = false)")
+        lines.append('Hands-free: listening for "Akshaya"' + (
+            ", answers only the owner's voice" if self.cfg.wake_only_my_voice else "")
+            if self.wake.on else "Hands-free: off (akshaya wake on)")
         claude = self.claude.view()
         lines.append("Claude Code: hooks " + ("connected" if claude["hooks"] else
                      "not connected (akshaya hook install)")
@@ -900,6 +908,19 @@ class Daemon:
     async def _m_voice_config(self, params, send, reader) -> None:
         await send({"type": "voice_config", "enabled": self.cfg.voice_enabled,
                     "hotkey": self.cfg.voice_hotkey, "speak": self.cfg.voice_speak})
+
+    async def _m_wake_state(self, params, send, reader) -> None:
+        await send(self.wake.state())
+
+    async def _m_wake_set(self, params, send, reader) -> None:
+        """Switch hands-free listening; "on" while it is on reloads the voiceprint."""
+        try:
+            await send(await self.wake.set(params.get("on") is True))
+        except (WakeError, ValueError, OSError) as e:
+            await send({"type": "error", "message": str(e)})
+
+    async def _m_wake_watch(self, params, send, reader) -> None:
+        await self.wake.watch(send)
 
     # ---- recipes -------------------------------------------------------
 
@@ -1618,7 +1639,8 @@ class Daemon:
                 worried = True
         await send({"type": "robot", "pending": self.approvals.pending_count(),
                     "timer": self.timer_state(), "focus": self.focus_on,
-                    "night": self.is_night(), "worried": worried, "privacy": self.router.privacy})
+                    "night": self.is_night(), "worried": worried, "privacy": self.router.privacy,
+                    "wake": self.wake.on})
 
     async def _m_deck(self, params, send, reader) -> None:
         action = str(params.get("action", ""))

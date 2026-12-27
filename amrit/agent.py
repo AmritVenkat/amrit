@@ -114,6 +114,8 @@ ABOUT_BOT = """What Akshaya can do (and how):
 - Memory: "remember that ..." keeps a fact; Akshaya also learns lasting facts from chat.
 - Voice: hold the talk key on the desktop robot, speak, release; speech to text runs on this
   laptop and the answer is read out by the Windows voice (`akshaya voice test`, [voice] settings).
+  Hands-free: `akshaya wake enroll` once, then `akshaya wake on`: say "Akshaya" and talk. It only
+  answers the enrolled voice; off by default.
 - Not built yet: editing or deleting files, buying things."""
 
 # "is claude code done?": answered from the hook tracker itself, never by a model

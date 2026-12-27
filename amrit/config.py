@@ -199,6 +199,13 @@ screen_view = false
 nudges = true
 nudge_hour = 19
 
+[wake]
+# Hands-free: say "Akshaya" and talk. Off by default; the microphone then stays open, and
+# everything is recognised on this laptop. Change it with: akshaya wake on|off
+enabled = false
+# Only answer the voice recorded with: akshaya wake enroll
+only_my_voice = true
+
 [daemon]
 # 0 = pick a free port automatically
 port = 0
@@ -299,6 +306,8 @@ class Config:
     voice_rate: int = 1
     voice_name: str = ""
     voice_unload_minutes: float = 10
+    wake_enabled: bool = False
+    wake_only_my_voice: bool = True
     robot_lightning: bool = True
     vault_auto_lock: float = 10.0
     web_search: bool = True
@@ -391,23 +400,27 @@ def deck_screen_view() -> bool:
 
 
 def set_deck_screen_view(on: bool) -> None:
+    set_flag("deck", "screen_view", on)
+
+
+def set_flag(section: str, key: str, on: bool) -> None:
     """Rewrite only that one line. Raises ValueError if the file can't be changed safely."""
-    ensure_home()   # appends [deck] to an older config
+    ensure_home()   # appends the section to an older config
     path = config_path()
     text = path.read_bytes().decode("utf-8")
-    head = re.search(r"^\[deck\][ \t]*(#.*)?\r?$", text, re.M)
+    head = re.search(rf"^\[{section}\][ \t]*(#.*)?\r?$", text, re.M)
     if not head:
-        raise ValueError(f"no [deck] section in {path}")
+        raise ValueError(f"no [{section}] section in {path}")
     nxt = re.compile(r"^[ \t]*\[", re.M).search(text, head.end())
     end = nxt.start() if nxt else len(text)
     body = text[head.end():end]
     value = "true" if on else "false"
-    body, n = re.subn(r"^([ \t]*screen_view[ \t]*=[ \t]*)\w+", rf"\g<1>{value}", body, flags=re.M)
+    body, n = re.subn(rf"^([ \t]*{key}[ \t]*=[ \t]*)\w+", rf"\g<1>{value}", body, flags=re.M)
     if not n:
-        body = f"\nscreen_view = {value}" + body
+        body = f"\n{key} = {value}" + body
     new = text[:head.end()] + body + text[end:]
-    if tomllib.loads(new).get("deck", {}).get("screen_view") is not on:
-        raise ValueError(f"could not change screen_view in {path}: edit [deck] by hand")
+    if tomllib.loads(new).get(section, {}).get(key) is not on:
+        raise ValueError(f"could not change {key} in {path}: edit [{section}] by hand")
     tmp = path.with_suffix(".tmp")
     tmp.write_bytes(new.encode("utf-8"))
     os.replace(tmp, path)
@@ -473,6 +486,8 @@ def load() -> Config:
         voice_rate=int(vo.get("rate", 1)),
         voice_name=str(vo.get("voice_name", "")),
         voice_unload_minutes=float(vo.get("unload_minutes", 10)),
+        wake_enabled=raw.get("wake", {}).get("enabled") is True,
+        wake_only_my_voice=raw.get("wake", {}).get("only_my_voice") is not False,
         robot_lightning=bool(raw.get("robot", {}).get("lightning", True)),
         vault_auto_lock=float(raw.get("vault", {}).get("auto_lock_minutes", 10)),
         web_search=bool(raw.get("tools", {}).get("web_search", True)),

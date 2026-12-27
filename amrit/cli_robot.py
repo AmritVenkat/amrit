@@ -178,6 +178,142 @@ def voice_cmd(action: str, words: list[str], seconds: int) -> int:
     return 1
 
 
+# ---- hands-free: say "Akshaya" ----------------------------------------------------
+
+ENROLL_NAME = ["Akshaya"] * 4
+ENROLL_TALK = ["Akshaya, what is on my calendar today?", "Akshaya, play some music on YouTube.",
+               "Akshaya, open my downloads folder.", "Akshaya, remind me to call home tonight."]
+
+
+def _record(seconds: float):
+    """One clip from the microphone the wake word uses. Kept in memory only."""
+    import numpy as np
+
+    from amrit import wake
+
+    chunks: list = []
+    stream = wake.open_ear(lambda data, frames, t, status: chunks.append(data[:, 0].copy()))
+    try:
+        time.sleep(seconds)
+    finally:
+        stream.stop()
+        stream.close()
+    return np.concatenate(chunks) if chunks else np.zeros(0, "float32")
+
+
+def wake_enroll() -> int:
+    """Eight short clips -> ~/.amrit/voiceprint.json (numbers only, no recording is kept)."""
+    import numpy as np
+
+    from amrit import wake
+    from amrit.daemon import _owner_only
+
+    if not wake.models_ready():
+        err.print(wake.NEED_MODELS, style="red", markup=False)
+        return 1
+    console.print("I'll learn your voice: 8 short lines, about a minute. Sit where you normally do, "
+                  "in a quiet room.\nThe sound stays in memory and is thrown away afterwards.\n")
+    clips = []
+    lines = [(t, 2.5) for t in ENROLL_NAME] + [(t, 4.5) for t in ENROLL_TALK]
+    for i, (line, seconds) in enumerate(lines, 1):
+        for _ in range(3):
+            console.input(f"[dim]{i}/8[/] Press Enter, then say: [bold]{line}[/] ")
+            try:
+                clip = _record(seconds)
+            except ImportError:
+                err.print(wake.NEED_PACKAGE, style="red", markup=False)
+                return 1
+            except Exception as e:
+                err.print(f"✖ No microphone found ({type(e).__name__})", style="red", markup=False)
+                return 1
+            peak = float(np.abs(clip).max()) if len(clip) else 0.0
+            if 0.02 <= peak < 0.99:
+                clips.append(clip)
+                break
+            console.print("[yellow]! Too quiet.[/] Come closer and try that line again." if peak < 0.02
+                          else "[yellow]! Too loud.[/] Move back a little and try that line again.")
+        else:
+            err.print("Your voice was not saved. Check the microphone in Windows Settings, then run "
+                      "this again.")
+            return 1
+    with console.status("Learning your voice on this laptop…"):
+        try:
+            model = wake.load_speaker_model()
+            vectors = [model.embed(wake.voiced(c)) for c in clips]
+            spellings = wake.own_spellings(wake.heard_as(clips[:len(ENROLL_NAME)]))
+        except ImportError:
+            err.print(wake.NEED_PACKAGE, style="red", markup=False)
+            return 1
+    vector, threshold, own = wake.make_voiceprint(vectors)
+    if min(own) < 0.3:
+        err.print("Those clips didn't sound like one person, so nothing was saved. Try again "
+                  "somewhere quieter.")
+        return 1
+    _owner_only(wake.save_voiceprint(vector, threshold, spellings))
+    console.print(f"[green]✔ Saved.[/] Your clips match each other {min(own):.2f} to {max(own):.2f}; "
+                  f"I'll answer from {threshold:.2f} up.", highlight=False)
+    state = _wake_call("wake_state")
+    if state and state.get("on"):
+        _wake_call("wake_set", {"on": True})      # use the new voice at once
+    else:
+        console.print("Now turn it on: akshaya wake on")
+    return 0
+
+
+def _wake_call(method: str, params: dict | None = None) -> dict | None:
+    from amrit import client
+
+    try:
+        return asyncio.run(client.call(method, params))
+    except (client.DaemonNotRunning, OSError):
+        return None
+
+
+def wake_cmd(action: str) -> int:
+    from amrit import wake
+
+    if action == "setup":
+        if wake.models_ready():
+            console.print("✔ The wake word files are already here.")
+            return 0
+        if config.load().privacy:
+            err.print("Local-only mode is on, so nothing is downloaded. Turn it off for this step.")
+            return 1
+        try:
+            with console.status("Downloading the wake word files (47 MB, once)…"):
+                wake.download_models()
+        except (wake.WakeError, OSError) as e:
+            err.print(f"✖ {e}", style="red", markup=False)
+            return 1
+        console.print("[green]✔ Ready.[/] Next: akshaya wake enroll")
+        return 0
+    if action == "enroll":
+        return wake_enroll()
+    if action == "forget":
+        _wake_call("wake_set", {"on": False})
+        wake.voiceprint_path().unlink(missing_ok=True)
+        console.print("✔ Your voiceprint is deleted and hands-free listening is off.")
+        return 0
+    res = _wake_call("wake_state") if action == "status" else \
+        _wake_call("wake_set", {"on": action == "on"})
+    if res is None:
+        err.print("Akshaya isn't running. Start it: akshaya start")
+        return 1
+    if res["type"] == "error":
+        err.print(f"✖ {res['message']}", style="red", markup=False)
+        return 1
+    if res["on"]:
+        who = "only your voice" if res["only_my_voice"] else "anyone's voice"
+        console.print(f'[green]Listening for "Akshaya"[/], answering {who}. Off: akshaya wake off',
+                      highlight=False)
+        return 0
+    console.print("Hands-free is off: the microphone is closed.")
+    if action == "status":
+        console.print("Next: akshaya wake " + ("setup" if not res["models"] else
+                      "enroll" if not res["enrolled"] else "on"), highlight=False)
+    return 0
+
+
 # ---- autostart ------------------------------------------------------------------
 
 def autostart_cmd(action: str) -> int:
@@ -227,6 +363,9 @@ def add_parsers(sub) -> None:
     vo.add_argument("action", choices=["test", "say", "voices"], nargs="?", default="test")
     vo.add_argument("text", nargs="*", help="what to say (akshaya voice say)")
     vo.add_argument("--seconds", type=int, default=4)
+    wk = sub.add_parser("wake", help='hands-free: say "Akshaya" and talk')
+    wk.add_argument("action", choices=["on", "off", "status", "setup", "enroll", "forget"],
+                    nargs="?", default="status")
     sub.add_parser("doctor", help="check setup: what works, what's missing, how to fix")
     au = sub.add_parser("autostart", help="start Akshaya when you sign in")
     au.add_argument("action", choices=["on", "off", "status"], nargs="?", default="status")
@@ -255,6 +394,8 @@ def dispatch(args) -> int | None:
         return timer_cmd("start", minutes, " ".join(args.label), args.no_focus)
     if args.cmd == "voice":
         return voice_cmd(args.action, args.text, args.seconds)
+    if args.cmd == "wake":
+        return wake_cmd(args.action)
     if args.cmd == "doctor":
         from amrit.doctor import run
 

@@ -112,6 +112,10 @@ pub enum Msg {
     VoiceHeard(String),
     VoiceDone(String),
     VoiceError(String),
+    /// hands-free turns, from the daemon's wake_watch
+    Wake(bool),
+    WakeHeard,
+    WakeIgnored,
 }
 
 struct Link {
@@ -253,6 +257,7 @@ fn run(app: AppHandle, pos: (i32, i32), l: Arc<Link>) {
             let key = c["hotkey"].as_str().unwrap_or("right_ctrl").to_string();
             send(Msg::VoiceHotkey(if on { key } else { "off".into() }));
         });
+        tauri::async_runtime::spawn(watch_wake(l.clone()));
         if cfg!(debug_assertions) && std::env::var("AMRIT_ROBOT_DEMO").as_deref() == Ok("menu") {
             with_robot(|r| r.open_menu());
         }
@@ -272,6 +277,32 @@ fn run(app: AppHandle, pos: (i32, i32), l: Arc<Link>) {
                 rb.free_dib();
             }
         });
+    }
+}
+
+/// Hands-free turns start in the daemon, so the robot follows them on one long-lived stream.
+/// Ends with the robot window (its hwnd goes back to 0).
+async fn watch_wake(l: Arc<Link>) {
+    let mine = l.hwnd.load(Ordering::SeqCst);
+    while mine != 0 && l.hwnd.load(Ordering::SeqCst) == mine {
+        let _ = crate::daemon::stream("wake_watch", json!({}), |m| {
+            match m["type"].as_str().unwrap_or("") {
+                "wake" => send(Msg::Wake(m["on"].as_bool().unwrap_or(false))),
+                "voice" => match m["state"].as_str().unwrap_or("") {
+                    "listening" => send(Msg::WakeHeard),
+                    "ignored" => send(Msg::WakeIgnored),
+                    "nothing" => send(Msg::Say("Say \"Akshaya\" and your request in one go.".into())),
+                    s => send(Msg::VoiceState(s.to_string())),
+                },
+                "transcript" => send(Msg::VoiceHeard(m["text"].as_str().unwrap_or("").to_string())),
+                "done" => send(Msg::VoiceDone(m["text"].as_str().unwrap_or("").to_string())),
+                "error" => send(Msg::VoiceError(m["message"].as_str().unwrap_or("Voice failed").to_string())),
+                _ => {}
+            }
+            l.hwnd.load(Ordering::SeqCst) == mine
+        })
+        .await;
+        tokio::time::sleep(Duration::from_secs(5)).await; // daemon restarting, or an older one
     }
 }
 
@@ -451,6 +482,7 @@ enum Action {
     Voice,
     Note,
     Privacy(bool),
+    Wake(bool),
 }
 
 struct Item {
@@ -814,6 +846,23 @@ impl Robot {
                     self.flash("worried", 3.0);
                     self.say(&e, 8.0);
                 }
+                Msg::Wake(on) => {
+                    let was = self.st["wake"].as_bool();
+                    self.st["wake"] = json!(on);
+                    if was.is_some_and(|w| w != on) {
+                        self.say(if on { "Hands-free is on. Say \"Akshaya\"." } else { "Hands-free is off." }, 5.0);
+                    }
+                }
+                Msg::WakeHeard => {
+                    if self.voice == "idle" {
+                        self.voice = "hearing";
+                        self.say("Yes? I'm listening…", 25.0);
+                    }
+                }
+                Msg::WakeIgnored => {
+                    self.voice = "idle";
+                    self.say("That didn't sound like you, so I ignored it.", 4.0);
+                }
                 Msg::Show => {
                     self.hidden_until = None;
                     unsafe {
@@ -891,7 +940,7 @@ impl Robot {
     }
 
     fn mood(&self) -> &'static str {
-        if self.voice == "listening" {
+        if self.voice == "listening" || self.voice == "hearing" {
             return "listening";
         }
         if self.voice == "thinking" {
@@ -1081,6 +1130,13 @@ impl Robot {
         } else {
             it('\u{E72E}', "Local only", Action::Privacy(true), "AI stays on this laptop", false)
         });
+        if self.voice_key != "off" {
+            v.push(if self.st["wake"].as_bool().unwrap_or(false) {
+                it('\u{E720}', "Stop listening", Action::Wake(false), "for \"Akshaya\"", true)
+            } else {
+                it('\u{E720}', "Hands-free", Action::Wake(true), "say \"Akshaya\"", false)
+            });
+        }
         v
     }
 
@@ -1192,6 +1248,14 @@ impl Robot {
                     let s = crate::daemon::call("robot_state", json!({})).await;
                     if s["type"] == "robot" {
                         send(Msg::State(s));
+                    }
+                });
+            }
+            Action::Wake(on) => {
+                tauri::async_runtime::spawn(async move {
+                    let r = crate::daemon::call("wake_set", json!({"on": on})).await;
+                    if r["type"] == "error" {
+                        send(Msg::Say(r["message"].as_str().unwrap_or("Hands-free didn't start").to_string()));
                     }
                 });
             }

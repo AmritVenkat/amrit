@@ -1,0 +1,658 @@
+"""Hands-free voice: say "Akshaya" and talk, no key held. Off until `akshaya wake on`.
+
+Everything here stays on this laptop:
+
+  * the microphone feeds a small keyword spotter (sherpa-onnx, about 5 MB of model). Until it
+    hears the name, sound only passes through a two-second buffer in memory
+  * after the name, the request is recorded until the speaker stops, compared with the owner's
+    voiceprint, and only then turned into text (same Whisper as push-to-talk)
+  * sound is never written to disk, logged or uploaded. The voiceprint is a list of numbers in
+    ~/.amrit/voiceprint.json, not a recording
+
+The voice match is a convenience, not a lock: a recording of the owner could pass it. That is
+why a wake turn has the trigger "voice", which can never answer a Yes/No card.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import collections
+import hashlib
+import json
+import os
+import queue
+import re
+import shutil
+import tarfile
+import tempfile
+import threading
+import time
+import urllib.request
+from difflib import SequenceMatcher
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+
+from amrit import config
+from amrit.voice import SAMPLE_RATE, cleanup
+
+BLOCK = SAMPLE_RATE // 10          # 100 ms
+PREROLL = 20                       # blocks kept from before the name was recognised
+LEAD = 5                           # blocks replayed when sound starts after silence
+HANG = 12                          # blocks the spotter keeps listening after sound stops
+END_SILENCE = 11                   # blocks of silence that end a request
+WAIT_FOR_SPEECH = 30               # blocks to wait after the name for a request to begin
+MAX_BLOCKS = 200                   # a request is at most 20 s
+STALL_S = 5.0                      # no sound data for this long: reopen the microphone
+RETRY_S = 15.0
+HEARTBEAT_S = 20
+NEED_PACKAGE = 'Saying my name needs an extra package: pip install -e ".[voice]"'
+NEED_MODELS = "The wake word files aren't on this laptop yet. Run: akshaya wake setup"
+NEED_VOICE = "I don't know your voice yet. Run: akshaya wake enroll"
+
+# What the spotter's English model writes down when it hears "Akshaya" (found by measuring,
+# see docs/WAKE_WORD.md). The user's own spellings from `akshaya wake enroll` are added.
+SPELLINGS = ("▁O X IA", "▁O X Y A", "▁O X HA", "▁A U X IA", "▁ X IA", "▁A X IA", "▁A CH IA",
+             "▁A ▁CHI A", "▁A K SH A Y A", "▁A K SH IA", "▁A CK SH IA", "▁O CK SH A")
+KEYWORD_SCORE, KEYWORD_THRESHOLD = 1.5, 0.1
+MATCH_DEFAULT, MATCH_MIN, MATCH_MAX = 0.45, 0.40, 0.60
+
+_RELEASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
+_KWS = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
+_NET = "epoch-12-avg-2-chunk-16-left-64"
+KWS_URL = f"{_RELEASE}/kws-models/{_KWS}.tar.bz2"
+KWS_SHA = "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a"
+SPEAKER_URL = f"{_RELEASE}/speaker-recongition-models/wespeaker_en_voxceleb_CAM++_LM.onnx"
+SPEAKER_SHA = "0be5daa2973ccf935ff75016ac908e78a2b8bba6b0d92a4d51474a6f4e767704"
+# file in ~/.amrit/models/wake -> file in the archive
+KWS_FILES = {"encoder.onnx": f"encoder-{_NET}.int8.onnx", "decoder.onnx": f"decoder-{_NET}.onnx",
+             "joiner.onnx": f"joiner-{_NET}.int8.onnx", "tokens.txt": "tokens.txt"}
+
+
+class WakeError(Exception):
+    """A message that is safe and useful to show the user."""
+
+
+# ---- files ---------------------------------------------------------------------
+
+def models_dir() -> Path:
+    return config.home() / "models" / "wake"
+
+
+def voiceprint_path() -> Path:
+    return config.home() / "voiceprint.json"
+
+
+def models_ready() -> bool:
+    return all((models_dir() / n).is_file() for n in (*KWS_FILES, "speaker.onnx"))
+
+
+def _fetch(url: str, sha: str, to: Path) -> None:
+    digest = hashlib.sha256()
+    with urllib.request.urlopen(url, timeout=60) as r, open(to, "wb") as f:
+        while chunk := r.read(1 << 16):
+            digest.update(chunk)
+            f.write(chunk)
+    if digest.hexdigest() != sha:
+        raise WakeError(f"{url.rsplit('/', 1)[-1]} did not match its checksum, so it was not used.")
+
+
+def install_models(kws_archive: Path, speaker: Path) -> None:
+    """Checked files -> ~/.amrit/models/wake. Only the four named members are read."""
+    for path, sha in ((kws_archive, KWS_SHA), (speaker, SPEAKER_SHA)):
+        if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
+            raise WakeError(f"{path.name} did not match its checksum, so it was not used.")
+    out = models_dir()
+    out.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(kws_archive, "r:bz2") as tar:
+        for name, member in KWS_FILES.items():
+            src = tar.extractfile(f"{_KWS}/{member}")
+            (out / name).write_bytes(src.read())
+    shutil.copyfile(speaker, out / "speaker.onnx")
+
+
+def download_models() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        kws, spk = Path(tmp) / "kws.tar.bz2", Path(tmp) / "speaker.onnx"
+        _fetch(KWS_URL, KWS_SHA, kws)
+        _fetch(SPEAKER_URL, SPEAKER_SHA, spk)
+        install_models(kws, spk)
+
+
+def load_voiceprint() -> dict | None:
+    """{"vector": array, "threshold": float, "spellings": [...]} or None."""
+    try:
+        d = json.loads(voiceprint_path().read_text(encoding="utf-8"))
+        vector = np.asarray(d["vector"], dtype="float32")
+        if vector.ndim != 1 or not len(vector) or not np.isfinite(vector).all():
+            return None
+        return {"vector": vector, "threshold": float(d["threshold"]),
+                "spellings": [str(s) for s in d.get("spellings", [])]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def save_voiceprint(vector, threshold: float, spellings: list[str]) -> Path:
+    path = voiceprint_path()
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"vector": [round(float(x), 6) for x in vector],
+                               "threshold": round(threshold, 3), "spellings": spellings,
+                               "made": time.strftime("%Y-%m-%d")}), encoding="utf-8")
+    os.replace(tmp, path)
+    return path
+
+
+# ---- the real microphone and models (faked in tests) ----------------------------
+
+_HEADSET = re.compile(r"hands-?free|headset|airpods|buds|bluetooth", re.I)
+
+
+def pick_mic(devices: list[dict], default: int | None) -> int | None:
+    """The default microphone, unless it is a Bluetooth headset: holding that open would drop
+    its music to phone-call quality, so the laptop's own microphones are used if they exist."""
+    if default is None or not 0 <= default < len(devices):
+        return None
+    if not _HEADSET.search(devices[default]["name"]):
+        return default
+    host = devices[default].get("hostapi")
+    for i, d in enumerate(devices):
+        if (d["max_input_channels"] > 0 and d.get("hostapi") == host
+                and re.search(r"microphone array|internal|built-?in", d["name"], re.I)):
+            return i
+    return default
+
+
+def open_ear(callback):
+    """A started 16 kHz mono stream delivering 100 ms blocks."""
+    import sounddevice as sd
+
+    try:
+        device = pick_mic(list(sd.query_devices()), sd.default.device[0])
+    except Exception:
+        device = None
+    stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32",
+                            blocksize=BLOCK, device=device, callback=callback)
+    try:
+        stream.start()
+    except Exception:
+        stream.close()
+        raise
+    return stream
+
+
+def _transducer() -> dict:
+    d = models_dir()
+    return {"tokens": str(d / "tokens.txt"), "encoder": str(d / "encoder.onnx"),
+            "decoder": str(d / "decoder.onnx"), "joiner": str(d / "joiner.onnx"),
+            "num_threads": 1}
+
+
+def usable_spellings(spellings) -> list[str]:
+    """Only spellings made of the model's own pieces: an unknown one would stop it loading."""
+    known = {line.split()[0] for line in
+             (models_dir() / "tokens.txt").read_text(encoding="utf-8").splitlines() if line.strip()}
+    return [s for s in dict.fromkeys(spellings) if s.split() and set(s.split()) <= known]
+
+
+class Spotter:
+    """Hears the name in a stream of blocks."""
+
+    def __init__(self, extra: list[str]):
+        import sherpa_onnx
+
+        words = usable_spellings([*SPELLINGS, *extra])
+        fd, name = tempfile.mkstemp(suffix=".txt")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write("\n".join(f"{w} @akshaya" for w in words) + "\n")
+            self._kws = sherpa_onnx.KeywordSpotter(
+                keywords_file=name, keywords_score=KEYWORD_SCORE,
+                keywords_threshold=KEYWORD_THRESHOLD, **_transducer())
+        finally:
+            os.unlink(name)
+        self.reset()
+
+    def reset(self) -> None:
+        self._stream = self._kws.create_stream()
+
+    def feed(self, block) -> bool:
+        self._stream.accept_waveform(SAMPLE_RATE, block)
+        hit = False
+        while self._kws.is_ready(self._stream):
+            self._kws.decode_stream(self._stream)
+            if self._kws.get_result(self._stream):
+                hit = True
+                self._kws.reset_stream(self._stream)
+        return hit
+
+
+class SpeakerModel:
+    """Sound -> 512 or so numbers that describe the voice, whatever it says."""
+
+    def __init__(self):
+        import sherpa_onnx
+
+        self._net = sherpa_onnx.SpeakerEmbeddingExtractor(
+            sherpa_onnx.SpeakerEmbeddingExtractorConfig(
+                model=str(models_dir() / "speaker.onnx"), num_threads=2))
+
+    def embed(self, audio):
+        s = self._net.create_stream()
+        s.accept_waveform(SAMPLE_RATE, audio)
+        s.input_finished()
+        v = np.asarray(self._net.compute(s), dtype="float32")
+        return v / (np.linalg.norm(v) or 1.0)
+
+
+def load_spotter(extra: list[str]):
+    return Spotter(extra)
+
+
+def load_speaker_model():
+    return SpeakerModel()
+
+
+def heard_as(clips: list) -> list[str]:
+    """How the spotter's model spells each clip of the name (for enrolment)."""
+    import sherpa_onnx
+
+    rec = sherpa_onnx.OnlineRecognizer.from_transducer(
+        decoding_method="modified_beam_search", **_transducer())
+    out = []
+    for clip in clips:
+        s = rec.create_stream()
+        s.accept_waveform(SAMPLE_RATE, np.concatenate(
+            [np.zeros(BLOCK * 8, "float32"), clip, np.zeros(BLOCK * 16, "float32")]))
+        while rec.is_ready(s):
+            rec.decode_stream(s)
+        out.append(" ".join(t.replace(" ", "▁") for t in rec.tokens(s)))
+    return out
+
+
+# ---- pure logic ------------------------------------------------------------------
+
+def loudness(block) -> float:
+    return float(np.sqrt(np.mean(np.square(block)))) if len(block) else 0.0
+
+
+class Level:
+    """Tells sound from background: the floor follows the quietest recent level."""
+
+    def __init__(self):
+        self.floor = 0.01
+
+    def speech(self, block) -> bool:
+        r = loudness(block)
+        self.floor = max(r, 1e-5) if r < self.floor else min(self.floor * 1.01, 0.05)
+        return r > max(0.002, self.floor * 2.2)
+
+
+def voiced(audio):
+    """The parts with sound in them, so silence doesn't blur the voice match."""
+    blocks = [audio[i:i + BLOCK] for i in range(0, len(audio), BLOCK)]
+    if not blocks:
+        return audio
+    levels = [loudness(b) for b in blocks]
+    cut = max(0.002, max(levels) * 0.08)
+    kept = [b for b, r in zip(blocks, levels) if r >= cut]
+    return np.concatenate(kept) if kept else audio
+
+
+_PIECE = re.compile(r"[a-z']+")
+_CALL = {"hey", "hi", "ok", "okay", "hello", "and"}
+_NAME = "akshaya"
+
+
+def _like_name(word: str) -> bool:
+    return (word in {"oxia", "oxya", "auxia", "xia", "actually", "akshay", "oxea"}
+            or SequenceMatcher(None, word, _NAME).ratio() >= 0.6)
+
+
+def strip_name(text: str) -> tuple[str, bool]:
+    """("Akshaya, play a song", ...) -> ("play a song", True). The flag: was the name there."""
+    words = list(_PIECE.finditer(text.lower()))
+    for start in range(min(3, len(words))):
+        if any(w.group() not in _CALL for w in words[:start]):
+            break
+        for n in (2, 1):       # "ok shaya" before "ok"
+            part = words[start:start + n]
+            if len(part) == n and _like_name("".join(w.group() for w in part)):
+                if n == 2 and _like_name(part[0].group()):
+                    continue   # the first word alone is the name: keep the second
+                return text[part[-1].end():].lstrip(" ,.!?;:-…"), True
+    return text, False
+
+
+def own_spellings(heard: list[str]) -> list[str]:
+    """Spellings from enrolment that are safe to listen for: 2 to 7 pieces, and not a common
+    word that ordinary talk is full of."""
+    out = []
+    for h in heard:
+        pieces = h.split()
+        while pieces and pieces[0] in ("▁AND", "▁UH", "▁THE"):   # what silence turns into
+            pieces = pieces[1:]
+        while pieces and pieces[-1] == "▁AND":
+            pieces = pieces[:-1]
+        if (2 <= len(pieces) <= 7 and len("".join(pieces).replace("▁", "")) >= 4
+                and not any(len(p) > 5 for p in pieces)):
+            out.append(" ".join(pieces))
+    return list(dict.fromkeys(out))
+
+
+def make_voiceprint(vectors: list) -> tuple:
+    """(voiceprint, threshold): the threshold sits under the owner's own worst clip, where each
+    clip is compared with the others only."""
+    all_ = np.stack(vectors)
+    own = []
+    for i in range(len(all_)):
+        rest = np.delete(all_, i, axis=0).mean(axis=0)
+        own.append(float(all_[i] @ (rest / (np.linalg.norm(rest) or 1.0))))
+    mean = all_.mean(axis=0)
+    mean = mean / (np.linalg.norm(mean) or 1.0)
+    return mean, min(MATCH_MAX, max(MATCH_MIN, min(own) - 0.1)), own
+
+
+class Ear:
+    """The listening thread: blocks in, `on_wake()` at the name, `on_request(audio)` at the end
+    of the sentence. Both run on this thread. A request as short as "stop" can already be over
+    when the name is recognised, so the sound is always handed on, even if nothing follows."""
+
+    def __init__(self, spotter, busy: Callable[[], bool], on_wake: Callable[[], bool],
+                 on_request: Callable, log_error: Callable[[str], None]):
+        self._spotter, self._busy = spotter, busy
+        self._on_wake, self._on_request, self._log_error = on_wake, on_request, log_error
+        self._q: queue.Queue = queue.Queue(maxsize=100)
+        self._halt = threading.Event()
+        self._stream = None
+        self.mic_ok = False
+        self._level = Level()
+        self._ring: collections.deque = collections.deque(maxlen=PREROLL)
+        self._request: list | None = None
+        self._spoke, self._silent, self._waited, self._quiet = False, 0, 0, HANG
+        self._thread = threading.Thread(target=self._run, name="amrit-ear", daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def close(self) -> None:
+        self._halt.set()
+        self._thread.join(3)
+
+    def _callback(self, indata, frames, t, status) -> None:    # the audio thread
+        try:
+            self._q.put_nowait(indata[:, 0].copy())
+        except queue.Full:
+            pass
+
+    def _run(self) -> None:
+        try:
+            while not self._halt.is_set():
+                if self._stream is None and not self._open():
+                    self._halt.wait(RETRY_S)
+                    continue
+                try:
+                    block = self._q.get(timeout=STALL_S)
+                except queue.Empty:          # sleep, or the microphone was unplugged
+                    self._shut()
+                    continue
+                if self._halt.is_set():
+                    break
+                self.step(block)
+        except Exception as e:
+            self._log_error(f"wake word: stopped: {type(e).__name__}: {str(e)[:120]}")
+        finally:
+            self._shut()
+
+    def _open(self) -> bool:
+        try:
+            self._stream = open_ear(self._callback)
+            self.mic_ok = True
+        except Exception as e:
+            if self.mic_ok or self._stream is None and not getattr(self, "_told", False):
+                self._log_error(f"wake word: microphone: {type(e).__name__}")
+            self._told, self.mic_ok = True, False
+        return self.mic_ok
+
+    def _shut(self) -> None:
+        stream, self._stream, self.mic_ok = self._stream, None, False
+        if stream is not None:
+            try:
+                stream.stop()
+                stream.close()
+            except Exception:
+                pass
+
+    def _forget(self) -> None:
+        self._ring.clear()
+        self._request, self._quiet = None, HANG
+        self._spotter.reset()
+
+    def step(self, block) -> None:
+        if self._busy():        # push-to-talk, an answer under way, or Akshaya is speaking
+            if self._ring or self._request is not None:
+                self._forget()
+            return
+        sound = self._level.speech(block)
+        if self._request is not None:
+            self._collect(block, sound)
+            return
+        was_quiet = self._quiet >= HANG
+        self._ring.append(block)
+        self._quiet = 0 if sound else self._quiet + 1
+        if self._quiet >= HANG:
+            return              # silence costs almost nothing
+        # sound after silence: also replay the moment just before it
+        blocks = list(self._ring)[-LEAD:] if was_quiet else [block]
+        if any([self._spotter.feed(b) for b in blocks]):
+            if self._on_wake():
+                self._request = list(self._ring)
+                self._spoke, self._silent, self._waited = False, 0, 0
+            else:
+                self._forget()
+
+    def _collect(self, block, sound: bool) -> None:
+        self._request.append(block)
+        self._waited += 1
+        self._silent = 0 if sound else self._silent + 1
+        # the end of the name itself may still ring in the first two blocks
+        self._spoke = self._spoke or (sound and self._waited > 2)
+        if self._spoke:
+            done = self._silent >= END_SILENCE or len(self._request) >= MAX_BLOCKS
+        else:
+            done = self._waited >= WAIT_FOR_SPEECH
+        if done:
+            audio = np.concatenate(self._request)
+            self._forget()
+            self._on_request(audio)
+
+
+# ---- the service -------------------------------------------------------------------
+
+def laptop_locked() -> bool:
+    """True when nobody is signed in at the screen: then the name is ignored."""
+    if os.name != "nt":
+        return False
+    from amrit import ui_worker
+
+    try:
+        ui_worker.check_unlocked()
+        return False
+    except ui_worker.Stop:
+        return True
+
+
+class WakeService:
+    """Owned by the daemon. Uses the push-to-talk service for text, answer and voice."""
+
+    def __init__(self, cfg, voice, emit: Callable, privacy: Callable[[], bool]):
+        self.cfg, self.voice, self._emit, self._privacy = cfg, voice, emit, privacy
+        self.ear = None
+        self.print: dict | None = None
+        self._speaker_model = None
+        self._speaker_lock = threading.Lock()
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._turn: asyncio.Task | None = None
+        self._pending = False           # the ear handed over a request that has not ended yet
+        self._watchers: set[asyncio.Queue] = set()
+        self._lock = asyncio.Lock()
+
+    @property
+    def on(self) -> bool:
+        return self.ear is not None
+
+    def state(self) -> dict:
+        return {"type": "wake", "on": self.on, "mic": bool(self.ear and self.ear.mic_ok),
+                "models": models_ready(), "enrolled": voiceprint_path().is_file(),
+                "only_my_voice": self.cfg.wake_only_my_voice}
+
+    async def start(self) -> None:
+        """At daemon start: only if the user left it on. A problem is logged, never fatal."""
+        self._loop = asyncio.get_running_loop()
+        if self.cfg.wake_enabled:
+            try:
+                await self.set(True, by="system", save=False)
+            except WakeError as e:
+                self._emit("error", f"wake word: {e}", ok=False, trigger="system")
+
+    async def set(self, on: bool, by: str = "you", save: bool = True) -> dict:
+        async with self._lock:
+            self._loop = asyncio.get_running_loop()
+            was = self.on
+            await asyncio.to_thread(self._stop_ear)
+            if on:
+                if not self.cfg.voice_enabled:
+                    raise WakeError("Voice is off ([voice] enabled = false)")
+                await asyncio.to_thread(self._start_ear)
+            if save:
+                config.set_flag("wake", "enabled", on)
+                self.cfg.wake_enabled = on
+            if was != on:
+                self._emit("system", 'listening for "Akshaya"' if on
+                           else 'stopped listening for "Akshaya"', trigger=by,
+                           wake="on" if on else "off")
+        self._tell(self.state())
+        return self.state()
+
+    def _start_ear(self) -> None:
+        if not models_ready():
+            raise WakeError(NEED_MODELS)
+        self.print = load_voiceprint()
+        if self.cfg.wake_only_my_voice and self.print is None:
+            raise WakeError(NEED_VOICE)
+        try:
+            spotter = load_spotter(self.print["spellings"] if self.print else [])
+        except ImportError:
+            raise WakeError(NEED_PACKAGE)
+        except Exception as e:
+            raise WakeError(f"The wake word could not start: {type(e).__name__}")
+        self.ear = Ear(spotter, self._busy, self._heard_name, self._heard_request,
+                       lambda why: self._emit("error", why, ok=False, trigger="voice"))
+        self.ear.start()
+
+    def _stop_ear(self) -> None:
+        ear, self.ear = self.ear, None
+        if ear is not None:
+            ear.close()
+        with self._speaker_lock:
+            self._speaker_model = None
+
+    # ---- on the ear's thread ------------------------------------------------
+
+    def _busy(self) -> bool:
+        return self._pending or self.voice.listening or self.voice.speaking
+
+    def _heard_name(self) -> bool:
+        if laptop_locked():
+            return False
+        self._loop.call_soon_threadsafe(self._tell, {"type": "voice", "state": "listening"})
+        threading.Thread(target=self._warm, name="amrit-wake-warm", daemon=True).start()
+        return True
+
+    def _heard_request(self, audio) -> None:
+        self._pending = True
+        self._loop.call_soon_threadsafe(self._begin, audio)
+
+    def _warm(self) -> None:
+        """Load both models while the user is still talking."""
+        try:
+            if self.cfg.wake_only_my_voice:
+                self._speaker()
+            self.voice.warm()
+        except Exception:
+            pass        # the turn itself reports it
+
+    def _speaker(self):
+        with self._speaker_lock:
+            if self._speaker_model is None:
+                self._speaker_model = load_speaker_model()
+            return self._speaker_model
+
+    def free_speaker_model(self) -> None:
+        """Called when Whisper is unloaded after idle minutes."""
+        with self._speaker_lock:
+            self._speaker_model = None
+
+    # ---- the turn ------------------------------------------------------------
+
+    def _begin(self, audio) -> None:
+        self._turn = asyncio.ensure_future(self._run_turn(audio))
+
+    async def _run_turn(self, audio) -> None:
+        try:
+            await self._answer(audio)
+        except Exception as e:
+            self._emit("error", f"wake word: {type(e).__name__}: {str(e)[:120]}", ok=False,
+                       trigger="voice")
+            self._tell({"type": "error", "message": "I couldn't do that by voice. Try again."})
+        finally:
+            self._pending = False
+
+    async def _answer(self, audio) -> None:
+        self._tell({"type": "voice", "state": "thinking"})
+        if self.cfg.wake_only_my_voice:
+            score = await asyncio.to_thread(self._score, audio)
+            if score < self.print["threshold"]:
+                self._emit("system", "heard my name in a voice that isn't yours: ignored",
+                           trigger="voice", match=round(score, 2))
+                self._tell({"type": "voice", "state": "ignored"})
+                return
+
+        def text_of(raw: str) -> str:
+            return cleanup(strip_name(raw)[0])
+
+        await self.voice.answer_clip(audio, self._send, text_of, hotwords="Akshaya")
+
+    def _score(self, audio) -> float:
+        return float(self.print["vector"] @ self._speaker().embed(voiced(audio)))
+
+    # ---- who shows it (the robot) ----------------------------------------------
+
+    def _tell(self, msg: dict) -> None:
+        for q in self._watchers:
+            q.put_nowait(msg)
+
+    async def _send(self, msg: dict) -> None:
+        if msg.get("type") == "transcript" and not msg.get("text"):
+            msg = {"type": "voice", "state": "nothing"}      # only the name was said
+        if msg.get("type") in ("voice", "transcript", "done", "error"):
+            self._tell(msg)
+
+    async def watch(self, send) -> None:
+        q: asyncio.Queue = asyncio.Queue()
+        self._watchers.add(q)
+        try:
+            await send(self.state())
+            while True:
+                try:
+                    msg = await asyncio.wait_for(q.get(), HEARTBEAT_S)
+                except asyncio.TimeoutError:
+                    msg = {"type": "heartbeat"}
+                await send(msg)
+        finally:
+            self._watchers.discard(q)
+
+    def close(self) -> None:
+        if self._turn:
+            self._turn.cancel()
+        self._stop_ear()
