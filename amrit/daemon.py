@@ -36,6 +36,7 @@ from amrit.redact import redact
 from amrit.remote import RemoteLink
 from amrit.vault import Vault
 from amrit.voice_service import VoiceService, key_label
+from amrit import wake as wake_module
 from amrit.wake import WakeError, WakeService
 from amrit.router import Router
 from amrit.untrusted import esc
@@ -107,6 +108,7 @@ class Daemon:
             cfg, self._m_chat, lambda: self.router.privacy,
             lambda why: self.log.emit("error", why, ok=False, trigger="voice"))
         self.wake = WakeService(cfg, self.voice, self.log.emit)
+        self.wake.protect = _owner_only
         self.voice.on_unload = self.wake.free_speaker_model
         self.voice.on_partial = self.wake.partial
 
@@ -923,6 +925,9 @@ class Daemon:
         except (WakeError, ValueError, OSError) as e:
             await send({"type": "error", "message": str(e)})
 
+    async def _m_wake_enroll(self, params, send, reader) -> None:
+        await self.wake.enroll(send)
+
     async def _m_wake_watch(self, params, send, reader) -> None:
         await self.wake.watch(send)
 
@@ -1658,7 +1663,7 @@ class Daemon:
         await send({"type": "robot", "pending": self.approvals.pending_count(),
                     "timer": self.timer_state(), "focus": self.focus_on,
                     "night": self.is_night(), "worried": worried, "privacy": self.router.privacy,
-                    "wake": self.wake.on})
+                    "wake": self.wake.on, "wake_voice": wake_module.voiceprint_path().is_file()})
 
     async def _m_deck(self, params, send, reader) -> None:
         action = str(params.get("action", ""))

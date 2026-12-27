@@ -116,6 +116,9 @@ pub enum Msg {
     Wake(bool),
     WakeHeard,
     WakeIgnored,
+    /// guided voice recording: the line to read out, then done
+    Teach(String),
+    Taught,
     /// the words so far, while the user is still speaking
     VoicePartial(String),
 }
@@ -293,7 +296,7 @@ async fn watch_wake(l: Arc<Link>) {
                 "voice" => match m["state"].as_str().unwrap_or("") {
                     "listening" => send(Msg::WakeHeard),
                     "ignored" => send(Msg::WakeIgnored),
-                    "nothing" => send(Msg::Say("Say \"Akshaya\" and your request in one go.".into())),
+                    "nothing" => send(Msg::Say("I'm here. Say \"Akshaya\" and what you need.".into())),
                     s => send(Msg::VoiceState(s.to_string())),
                 },
                 "partial" => send(Msg::VoicePartial(m["text"].as_str().unwrap_or("").to_string())),
@@ -488,6 +491,7 @@ enum Action {
     Note,
     Privacy(bool),
     Wake(bool),
+    Teach,
 }
 
 struct Item {
@@ -858,6 +862,16 @@ impl Robot {
                         self.say(if on { "Hands-free is on. Say \"Akshaya\"." } else { "Hands-free is off." }, 5.0);
                     }
                 }
+                Msg::Teach(line) => {
+                    self.flash("listening", 12.0);
+                    self.say(&line, 12.0);
+                }
+                Msg::Taught => {
+                    self.st["wake_voice"] = json!(true);
+                    self.st["wake"] = json!(true);
+                    self.flash("happy", 4.0);
+                    self.say("I know your voice now. Just say \"Akshaya\".", 10.0);
+                }
                 Msg::WakeHeard => {
                     if self.voice == "idle" {
                         self.voice = "hearing";
@@ -1150,7 +1164,9 @@ impl Robot {
             it('\u{E72E}', "Local only", Action::Privacy(true), "AI stays on this laptop", false)
         });
         if self.voice_key != "off" {
-            v.push(if self.st["wake"].as_bool().unwrap_or(false) {
+            v.push(if self.st["wake_voice"] == json!(false) {
+                it('\u{E720}', "Teach my voice", Action::Teach, "then just say \"Akshaya\"", true)
+            } else if self.st["wake"].as_bool().unwrap_or(false) {
                 it('\u{E720}', "Stop listening", Action::Wake(false), "for \"Akshaya\"", true)
             } else {
                 it('\u{E720}', "Hands-free", Action::Wake(true), "say \"Akshaya\"", false)
@@ -1267,6 +1283,29 @@ impl Robot {
                     let s = crate::daemon::call("robot_state", json!({})).await;
                     if s["type"] == "robot" {
                         send(Msg::State(s));
+                    }
+                });
+            }
+            Action::Teach => {
+                self.say("Read each line out loud when it appears.", 10.0);
+                tauri::async_runtime::spawn(async {
+                    let res = crate::daemon::stream("wake_enroll", json!({}), |m| {
+                        match m["type"].as_str().unwrap_or("") {
+                            "enroll" => {
+                                let (step, of) = (m["step"].as_u64().unwrap_or(0), m["of"].as_u64().unwrap_or(0));
+                                let line = m["say"].as_str().unwrap_or("");
+                                let again = if m["again"].as_str().unwrap_or("").is_empty() { "" } else { "Again " };
+                                send(Msg::Teach(if line.is_empty() { "Learning your voice…".into() } else { format!("{again}{step}/{of} Say: {line}") }));
+                            }
+                            "enrolled" => send(Msg::Taught),
+                            "error" => send(Msg::VoiceError(m["message"].as_str().unwrap_or("That didn't work").to_string())),
+                            _ => {}
+                        }
+                        ROBOT_HWND.load(Ordering::SeqCst) != 0
+                    })
+                    .await;
+                    if let Err(e) = res {
+                        send(Msg::VoiceError(e));
                     }
                 });
             }

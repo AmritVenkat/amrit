@@ -158,7 +158,8 @@ def test_talk_from_just_before_the_name_is_dropped():
 
 
 def test_own_spellings_leave_out_common_words():
-    heard = ["▁AND ▁ACTUALLY ▁A H", "▁AND ▁O X IA ▁AND", "▁A U X IA", "▁THE", "", "▁O X IA"]
+    heard = ["▁AND ▁ACTUALLY ▁A H", "▁AND ▁O X IA ▁AND", "▁A U X IA", "▁THE", "", "▁O X IA",
+             "▁A U CTION", "▁I ' LL ▁C HE ER"]
     assert wake.own_spellings(heard) == ["▁O X IA", "▁A U X IA"]
 
 
@@ -252,7 +253,7 @@ async def say(f, *blocks):
     for b, n in blocks:
         for _ in range(n):
             f.cb(b.reshape(-1, 1), len(b), None, None)
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.01)     # real sound is 100 ms a block: the threads keep up
 
 
 ASK = ((SOFT, 20), (NAME, 1), (LOUD, 8), (SOFT, 15))
@@ -420,7 +421,7 @@ def test_left_on_it_starts_with_the_daemon(hands):
     run(hands.fakes, fn, wake_enabled=True)
 
 
-@pytest.mark.parametrize("ready,enrolled,says", [(False, True, "wake setup"), (True, False, "wake enroll")])
+@pytest.mark.parametrize("ready,enrolled,says", [(False, True, "wake setup"), (True, False, "Teach my voice")])
 def test_says_what_is_missing(hands, monkeypatch, ready, enrolled, says):
     monkeypatch.setattr(wake, "models_ready", lambda: ready)
     if not enrolled:
@@ -435,7 +436,7 @@ def test_says_what_is_missing(hands, monkeypatch, ready, enrolled, says):
 
 
 def test_local_protocol_only():
-    methods = {"wake_state", "wake_set", "wake_watch"}
+    methods = {"wake_state", "wake_set", "wake_watch", "wake_enroll"}
     assert all(hasattr(Daemon, f"_m_{m}") for m in methods) and not methods & REMOTE_ALLOWED
     for path in ("amrit/robot/panel.py", "desktop/src/main.rs"):
         assert "wake_" not in (Path(__file__).parents[1] / path).read_text(encoding="utf-8")
@@ -480,18 +481,105 @@ def test_install_reads_only_the_named_files(tmp_path, monkeypatch):
     assert wake.models_ready() and not list(config.home().rglob("evil*"))
 
 
-@pytest.mark.parametrize("level,vectors,ok", [(0.2, [ME], True), (0.001, [ME], False),
-                                             (0.2, [ME, -ME], False)])
-def test_enroll(monkeypatch, level, vectors, ok):
-    config.ensure_home()
-    turn = iter(vectors * 8)
-    monkeypatch.setattr(wake, "models_ready", lambda: True)
-    monkeypatch.setattr(wake, "load_speaker_model",
-                        lambda: SimpleNamespace(embed=lambda a: next(turn)))
-    monkeypatch.setattr(wake, "heard_as", lambda clips: ["▁O X IA"] * len(clips))
-    monkeypatch.setattr(cli_robot, "_record", lambda s: np.full(int(16000 * s), level, "float32"))
-    monkeypatch.setattr(cli_robot.console, "input", lambda *_: "")
+# ---- learning the owner's voice -----------------------------------------------------
+
+def blocks_of(*parts):
+    seq = [b for b, n in parts for _ in range(n)]
+    return lambda: seq.pop(0) if seq else SOFT
+
+
+def test_record_line():
+    level = wake.Level()
+    clip, why = wake.record_line(blocks_of((SOFT, 10), (LOUD, 6), (SOFT, 9)), level)
+    assert why == "" and len(clip) == (wake.LEAD + 5 + wake.ENROLL_END) * wake.BLOCK
+    assert wake.record_line(blocks_of(), wake.Level()) == (None, "I didn't hear anything.")
+    faint = np.full(wake.BLOCK, 0.01, "float32")
+    assert "quiet" in wake.record_line(blocks_of((SOFT, 10), (faint, 6), (SOFT, 9)), wake.Level())[1]
+    assert "loud" in wake.record_line(
+        blocks_of((SOFT, 10), (np.ones(wake.BLOCK, "float32"), 6), (SOFT, 9)), wake.Level())[1]
+
+
+@pytest.fixture
+def teach(hands, monkeypatch):
+    """A microphone that hears the user say each line when it is asked for."""
+    wake.voiceprint_path().unlink()
+    hands.vectors, hands.level, hands.live_mic = [ME], 0.2, False
+    turn = iter(range(1000))
+    monkeypatch.setattr(wake, "load_speaker_model", lambda: SimpleNamespace(
+        embed=lambda a: hands.vectors[next(turn) % len(hands.vectors)]))
+    monkeypatch.setattr(wake, "heard_as", lambda clips: ["▁AND ▁O X IA"] * len(clips))
+    real_open = wake.open_ear
+
+    def open_ear(cb):
+        if hands.live_mic:
+            return real_open(cb)
+        halt = threading.Event()
+
+        def talk():
+            loud = np.full((wake.BLOCK, 1), hands.level, "float32")
+            while not halt.is_set():
+                for b, n in ((SOFT.reshape(-1, 1), 10), (loud, 5)):
+                    for _ in range(n):
+                        cb(b, wake.BLOCK, None, None)
+                halt.wait(0.01)
+
+        threading.Thread(target=talk, daemon=True).start()
+        return SimpleNamespace(stop=halt.set, close=lambda: setattr(hands, "closed", hands.closed + 1))
+
+    monkeypatch.setattr(wake, "open_ear", open_ear)
     monkeypatch.setattr("amrit.daemon._owner_only", lambda p: None)
-    assert cli_robot.wake_cmd("enroll") == (0 if ok else 1)
-    got = wake.load_voiceprint()
-    assert (got["spellings"] == ["▁O X IA"]) if ok else got is None
+    return hands
+
+
+async def lessons():
+    return [m async for m in client.stream("wake_enroll")]
+
+
+def test_teaching_the_voice_switches_hands_free_on_for_good(teach):
+    async def fn(d):
+        said = await lessons()
+        assert said[-1]["type"] == "enrolled" and said[-1]["on"] and d.wake.on
+        assert [m["say"] for m in said if m["type"] == "enroll"][:8] == list(wake.ENROLL_LINES)
+        assert wake.load_voiceprint()["spellings"] == ["▁O X IA"]
+        assert config.load().wake_enabled           # so it is on again after a restart
+        assert teach.closed >= 1 and not list(config.home().rglob("*.wav"))
+        out = []
+
+        async def send(m):
+            out.append(m)
+
+        await d._m_robot_state({}, send, None)
+        assert out[0]["wake"] is True and out[0]["wake_voice"] is True
+
+    run(teach.fakes, fn)
+
+
+@pytest.mark.parametrize("level,vectors,why", [(0.01, [ME], "quiet"), (0.2, [ME, -ME], "one person")])
+def test_a_bad_recording_saves_nothing(teach, level, vectors, why):
+    teach.level, teach.vectors = level, vectors
+
+    async def fn(d):
+        said = await lessons()
+        assert said[-1]["type"] == "error" and why in said[-1]["message"]
+        assert not d.wake.on and wake.load_voiceprint() is None and not config.load().wake_enabled
+
+    run(teach.fakes, fn)
+
+
+def test_the_stop_switch_stays_off_after_teaching(teach):
+    async def fn(d):
+        await lessons()
+        await client.call("wake_set", {"on": False})
+        assert not d.wake.on and not config.load().wake_enabled
+
+    run(teach.fakes, fn)
+
+
+def test_command_line_teaching(teach, monkeypatch, capsys):
+    async def fake(method, params=None):
+        assert method == "wake_enroll"
+        yield {"type": "enroll", "step": 1, "of": 8, "say": "Akshaya", "again": "Too quiet."}
+        yield {"type": "enrolled", "on": True}
+
+    monkeypatch.setattr(client, "stream", fake)
+    assert cli_robot.wake_cmd("enroll") == 0

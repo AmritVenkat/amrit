@@ -180,84 +180,31 @@ def voice_cmd(action: str, words: list[str], seconds: int) -> int:
 
 # ---- hands-free: say "Akshaya" ----------------------------------------------------
 
-ENROLL_NAME = ["Akshaya"] * 4
-ENROLL_TALK = ["Akshaya, what is on my calendar today?", "Akshaya, play some music on YouTube.",
-               "Akshaya, open my downloads folder.", "Akshaya, remind me to call home tonight."]
-
-
-def _record(seconds: float):
-    """One clip from the microphone the wake word uses. Kept in memory only."""
-    import numpy as np
-
-    from amrit import wake
-
-    chunks: list = []
-    stream = wake.open_ear(lambda data, frames, t, status: chunks.append(data[:, 0].copy()))
-    try:
-        time.sleep(seconds)
-    finally:
-        stream.stop()
-        stream.close()
-    return np.concatenate(chunks) if chunks else np.zeros(0, "float32")
-
-
 def wake_enroll() -> int:
-    """Eight short clips -> ~/.amrit/voiceprint.json (numbers only, no recording is kept)."""
-    import numpy as np
-
-    from amrit import wake
-    from amrit.daemon import _owner_only
-
-    if not wake.models_ready():
-        err.print(wake.NEED_MODELS, style="red", markup=False)
-        return 1
-    console.print("I'll learn your voice: 8 short lines, about a minute. Sit where you normally do, "
-                  "in a quiet room.\nThe sound stays in memory and is thrown away afterwards.\n")
-    clips = []
-    lines = [(t, 2.5) for t in ENROLL_NAME] + [(t, 4.5) for t in ENROLL_TALK]
-    for i, (line, seconds) in enumerate(lines, 1):
-        for _ in range(3):
-            console.input(f"[dim]{i}/8[/] Press Enter, then say: [bold]{line}[/] ")
-            try:
-                clip = _record(seconds)
-            except ImportError:
-                err.print(wake.NEED_PACKAGE, style="red", markup=False)
+    """The same guided steps as the robot's "Teach my voice", shown here."""
+    async def go() -> int:
+        console.print("Read each line out loud when it appears. The sound stays in memory and is "
+                      "thrown away afterwards.\n")
+        async for m in client.stream("wake_enroll"):
+            if m["type"] == "error":
+                err.print(f"✖ {m['message']}", style="red", markup=False)
                 return 1
-            except Exception as e:
-                err.print(f"✖ No microphone found ({type(e).__name__})", style="red", markup=False)
-                return 1
-            peak = float(np.abs(clip).max()) if len(clip) else 0.0
-            if 0.02 <= peak < 0.99:
-                clips.append(clip)
-                break
-            console.print("[yellow]! Too quiet.[/] Come closer and try that line again." if peak < 0.02
-                          else "[yellow]! Too loud.[/] Move back a little and try that line again.")
-        else:
-            err.print("Your voice was not saved. Check the microphone in Windows Settings, then run "
-                      "this again.")
-            return 1
-    with console.status("Learning your voice on this laptop…"):
-        try:
-            model = wake.load_speaker_model()
-            vectors = [model.embed(wake.voiced(c)) for c in clips]
-            spellings = wake.own_spellings(wake.heard_as(clips[:len(ENROLL_NAME)]))
-        except ImportError:
-            err.print(wake.NEED_PACKAGE, style="red", markup=False)
-            return 1
-    vector, threshold, own = wake.make_voiceprint(vectors)
-    if min(own) < 0.3:
-        err.print("Those clips didn't sound like one person, so nothing was saved. Try again "
-                  "somewhere quieter.")
+            if m["type"] == "enrolled":
+                console.print('[green]✔ I know your voice now, and I\'m listening for "Akshaya".[/] '
+                              "Off: akshaya wake off")
+                return 0
+            if m.get("again"):
+                console.print(f"[yellow]! {m['again']}[/]")
+            console.print(f"[dim]{m['step']}/{m['of']}[/] Say: [bold]{m['say']}[/]" if m["say"]
+                          else "Learning your voice…")
+        err.print("Akshaya stopped before your voice was saved.")
         return 1
-    _owner_only(wake.save_voiceprint(vector, threshold, spellings))
-    console.print(f"[green]✔ Saved.[/] Your clips match each other {min(own):.2f} to {max(own):.2f}; "
-                  f"I'll answer from {threshold:.2f} up.", highlight=False)
-    state = _wake_call("wake_state")
-    if state and state.get("on"):
-        _wake_call("wake_set", {"on": True})      # use the new voice at once
-    else:
-        console.print("Now turn it on: akshaya wake on")
-    return 0
+
+    try:
+        return asyncio.run(go())
+    except (client.DaemonNotRunning, OSError):
+        err.print("Akshaya isn't running. Start it: akshaya start")
+        return 1
 
 
 def _wake_call(method: str, params: dict | None = None) -> dict | None:

@@ -437,7 +437,8 @@ unload_minutes = 10     # 0 = free the model right after each use
 ### Hands-free
 
 Say "Akshaya" and talk, without holding a key. Off by default, answers only your voice, and all
-listening stays on this laptop: `akshaya wake setup`, `akshaya wake enroll`, `akshaya wake on`.
+listening stays on this laptop: run `akshaya wake setup` once, then click the robot and choose
+**Teach my voice**. It stays on after restarts until you choose **Stop listening**.
 Details: [docs/WAKE_WORD.md](docs/WAKE_WORD.md).
 
 The old Qt robot (`akshaya start --qt`) keeps its own hotkeys: **Ctrl+Alt+Space** to ask,

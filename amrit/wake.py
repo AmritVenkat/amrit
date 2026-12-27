@@ -42,14 +42,14 @@ PREROLL = 14                       # blocks kept from before the name was recogn
 LEAD = 5                           # blocks replayed when sound starts after silence
 HANG = 12                          # blocks the spotter keeps listening after sound stops
 END_SILENCE = 11                   # blocks of silence that end a request
-WAIT_FOR_SPEECH = 30               # blocks to wait after the name for a request to begin
+WAIT_FOR_SPEECH = 45               # blocks to wait after the name for a request to begin
 MAX_BLOCKS = 200                   # a request is at most 20 s
 STALL_S = 5.0                      # no sound data for this long: reopen the microphone
 RETRY_S = 15.0
 HEARTBEAT_S = 20
 NEED_PACKAGE = 'Saying my name needs an extra package: pip install -e ".[voice]"'
 NEED_MODELS = "The wake word files aren't on this laptop yet. Run: akshaya wake setup"
-NEED_VOICE = "I don't know your voice yet. Run: akshaya wake enroll"
+NEED_VOICE = "I don't know your voice yet. Click the robot and choose Teach my voice."
 
 # What the spotter's English model writes down when it hears "Akshaya" (found by measuring,
 # see docs/WAKE_WORD.md). The user's own spellings from `akshaya wake enroll` are added.
@@ -179,6 +179,14 @@ def open_ear(callback):
         stream.close()
         raise
     return stream
+
+
+def refresh_devices() -> None:
+    """Make PortAudio look for microphones again. Only while no other stream is open."""
+    import sounddevice as sd
+
+    sd._terminate()
+    sd._initialize()
 
 
 def transducer_files() -> dict:
@@ -331,8 +339,8 @@ def strip_name(text: str, anywhere: bool = False) -> tuple[str, bool]:
 
 
 def own_spellings(heard: list[str]) -> list[str]:
-    """Spellings from enrolment that are safe to listen for: 2 to 7 pieces, and not a common
-    word that ordinary talk is full of."""
+    """Spellings from enrolment that are safe to listen for: 2 to 7 pieces ending like the name,
+    and not a common word that ordinary talk is full of ("auction", "I'll cheer")."""
     out = []
     for h in heard:
         pieces = h.split()
@@ -341,6 +349,7 @@ def own_spellings(heard: list[str]) -> list[str]:
         while pieces and pieces[-1] == "▁AND":
             pieces = pieces[:-1]
         if (2 <= len(pieces) <= 7 and len("".join(pieces).replace("▁", "")) >= 4
+                and re.search(r"(X|SH|CH|S|C|K).*AH?$", "".join(pieces))
                 and not any(len(p) > 5 for p in pieces)):
             out.append(" ".join(pieces))
     return list(dict.fromkeys(out))
@@ -359,6 +368,102 @@ def make_voiceprint(vectors: list) -> tuple:
     return mean, min(MATCH_MAX, max(MATCH_MIN, min(own) - 0.1)), own
 
 
+# What the user reads out once. The bare names also teach the spotter how they say it.
+ENROLL_LINES = ("Akshaya",) * 4 + ("Akshaya, what is on today?", "Akshaya, play some music.",
+                                   "Akshaya, open my downloads.", "Akshaya, remind me tonight.")
+ENROLL_NAMES = 4
+ENROLL_WAIT = 100                  # blocks to wait for the user to start a line
+ENROLL_MAX = 60                    # a line is at most 6 s
+ENROLL_END = 8                     # blocks of silence that end a line
+ENROLL_TRIES = 3
+SAME_PERSON = 0.3
+
+
+def record_line(next_block: Callable, level) -> tuple:
+    """(clip, "") for one spoken line, or (None, why). `next_block` waits for 100 ms of sound."""
+    before: collections.deque = collections.deque(maxlen=LEAD)
+    clip: list = []
+    silent = loud = 0
+    for _ in range(ENROLL_WAIT + ENROLL_MAX):
+        block = next_block()
+        sound = level.speech(block)
+        if not clip:
+            before.append(block)
+            if sound:
+                clip = list(before)
+                loud = 1
+            elif _ >= ENROLL_WAIT:
+                break
+            continue
+        clip.append(block)
+        loud += sound
+        silent = 0 if sound else silent + 1
+        if silent >= ENROLL_END or len(clip) >= ENROLL_MAX:
+            break
+    if not clip:
+        return None, "I didn't hear anything."
+    audio = np.concatenate(clip)
+    peak = float(np.abs(audio).max())
+    if loud < 3 or peak < 0.02:
+        return None, "That was too quiet. Come a bit closer."
+    if peak >= 0.99:
+        return None, "That was too loud. Move back a little."
+    return audio, ""
+
+
+def learn_voice(tell: Callable[[dict], None]) -> None:
+    """Guide the user through ENROLL_LINES and save the voiceprint. Blocks; raises WakeError.
+    `tell` shows each step, and raising from it (nobody is watching any more) stops everything."""
+    blocks: queue.Queue = queue.Queue()
+    try:
+        stream = open_ear(lambda data, frames, t, status: blocks.put(data[:, 0].copy()))
+    except ImportError:
+        raise WakeError(NEED_PACKAGE)
+    except Exception:
+        raise WakeError("No microphone found. Check it in Windows Settings, then try again.")
+
+    def next_block():
+        try:
+            return blocks.get(timeout=STALL_S)
+        except queue.Empty:
+            raise WakeError("The microphone sends no sound. Check it in Windows Settings.")
+
+    clips, level = [], Level()
+    try:
+        for step, line in enumerate(ENROLL_LINES, 1):
+            why = ""
+            for _ in range(ENROLL_TRIES):
+                while not blocks.empty():       # only what is said after the prompt counts
+                    level.speech(blocks.get())
+                tell({"type": "enroll", "step": step, "of": len(ENROLL_LINES), "say": line,
+                      "again": why})
+                clip, why = record_line(next_block, level)
+                if clip is not None:
+                    clips.append(clip)
+                    break
+            else:
+                raise WakeError(f"{why} Nothing was saved. Try again when you're ready.")
+    finally:
+        try:
+            stream.stop()
+            stream.close()
+        except Exception:
+            pass
+    tell({"type": "enroll", "step": len(ENROLL_LINES), "of": len(ENROLL_LINES), "say": "",
+          "again": ""})
+    try:
+        model = load_speaker_model()
+        vectors = [model.embed(voiced(c)) for c in clips]
+        spellings = own_spellings(heard_as(clips[:ENROLL_NAMES]))
+    except ImportError:
+        raise WakeError(NEED_PACKAGE)
+    vector, threshold, own = make_voiceprint(vectors)
+    if min(own) < SAME_PERSON:
+        raise WakeError("Those lines didn't sound like one person, so nothing was saved. Try again "
+                        "somewhere quieter.")
+    save_voiceprint(vector, threshold, spellings)
+
+
 class Ear:
     """The listening thread: blocks in, `on_wake(blocks so far)` at the name, `on_request(audio)` at the end
     of the sentence. Both run on this thread. A request as short as "stop" can already be over
@@ -372,7 +477,7 @@ class Ear:
         self._q: queue.Queue = queue.Queue(maxsize=100)
         self._halt = threading.Event()
         self._stream = None
-        self.mic_ok = False
+        self.mic_ok = self._told = False       # _told: the lost microphone is already logged
         self._level = Level()
         self._ring: collections.deque = collections.deque(maxlen=PREROLL)
         self._request: list | None = None
@@ -406,6 +511,7 @@ class Ear:
                     block = self._q.get(timeout=STALL_S)
                 except queue.Empty:          # sleep, or the microphone was unplugged
                     self._shut()
+                    self._told = True
                     continue
                 if block is None or self._halt.is_set():
                     break
@@ -417,10 +523,12 @@ class Ear:
 
     def _open(self) -> bool:
         try:
+            if self._told and not self._busy():
+                refresh_devices()       # after sleep or unplugging the old device list is stale
             self._stream = open_ear(self._callback)
-            self.mic_ok = True
+            self.mic_ok, self._told = True, False
         except Exception as e:
-            if self.mic_ok or self._stream is None and not getattr(self, "_told", False):
+            if not self._told:
                 self._log_error(f"wake word: microphone: {type(e).__name__}")
             self._told, self.mic_ok = True, False
         return self.mic_ok
@@ -508,6 +616,7 @@ class WakeService:
         self._pending = False           # the ear handed over a request that has not ended yet
         self._watchers: set[asyncio.Queue] = set()
         self._lock = asyncio.Lock()
+        self.protect: Callable[[Path], None] = lambda path: None    # owner-only file access
 
     @property
     def on(self) -> bool:
@@ -545,6 +654,48 @@ class WakeService:
                            wake="on" if on else "off")
         self._tell(self.state())
         return self.state()
+
+    async def enroll(self, send) -> None:
+        """Learn the owner's voice step by step, then listen for good. Audio stays in memory."""
+        if self._lock.locked():
+            await send({"type": "error", "message": "I'm already doing that."})
+            return
+        if not models_ready():
+            await send({"type": "error", "message": NEED_MODELS})
+            return
+        loop = asyncio.get_running_loop()
+        gone = threading.Event()
+
+        def tell(msg: dict) -> None:       # on the worker thread
+            if gone.is_set():
+                raise WakeError("stopped")
+            asyncio.run_coroutine_threadsafe(send(msg), loop).result(10)
+
+        async with self._lock:
+            was_on = self.on
+            await asyncio.to_thread(self._stop_ear)
+            work = asyncio.ensure_future(asyncio.to_thread(learn_voice, tell))
+            try:
+                await asyncio.shield(work)
+                problem = ""
+            except asyncio.CancelledError:
+                gone.set()
+                raise
+            except WakeError as e:
+                problem = str(e)
+            except Exception as e:
+                problem = f"I couldn't learn your voice: {type(e).__name__}"
+        if problem:
+            if was_on:
+                await self.set(True, by="system", save=False)
+            await send({"type": "error", "message": problem})
+            return
+        await asyncio.to_thread(self.protect, voiceprint_path())
+        self._emit("system", "learned the owner's voice for hands-free", trigger="you")
+        try:
+            await send({**await self.set(True), "type": "enrolled"})
+        except WakeError as e:
+            await send({"type": "error", "message": str(e)})
 
     def _start_ear(self) -> None:
         if not models_ready():

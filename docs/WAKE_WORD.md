@@ -4,9 +4,15 @@ Off until switched on. Setup, once:
 
 ```powershell
 akshaya wake setup     # downloads 47 MB of models from the sherpa-onnx GitHub releases
-akshaya wake enroll    # 8 short lines, so it knows your voice
-akshaya wake on        # akshaya wake off closes the microphone again
 ```
+
+Then click the robot and choose **Teach my voice** (or `akshaya wake enroll`). It shows 8 short
+lines to read out, listens by itself, and hands-free is on from then: also after a restart, a
+sign-in (`akshaya autostart on`) and sleep. It stays on until you choose **Stop listening**
+(or `akshaya wake off`), and then stays off until you turn it on again.
+
+It can't hear you while the laptop sleeps or is locked. To check the sign-in entry from a Claude
+session, use a normal terminal: the desktop app sees a private copy of the registry.
 
 The robot's menu has the same switch (Hands-free / Stop listening). Saying or typing "stop
 listening" works too, also from the phone; switching it on only works at the laptop.
