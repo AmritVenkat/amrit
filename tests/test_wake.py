@@ -539,7 +539,9 @@ def test_teaching_the_voice_switches_hands_free_on_for_good(teach):
     async def fn(d):
         said = await lessons()
         assert said[-1]["type"] == "enrolled" and said[-1]["on"] and d.wake.on
-        assert [m["say"] for m in said if m["type"] == "enroll"][:8] == list(wake.ENROLL_LINES)
+        # by step: the fake microphone can be caught mid-word, and then a line is asked for again
+        asked = {m["step"]: m["say"] for m in said if m["type"] == "enroll" and m["say"]}
+        assert list(asked.values()) == list(wake.ENROLL_LINES)
         assert wake.load_voiceprint()["spellings"] == ["▁O X IA"]
         assert config.load().wake_enabled           # so it is on again after a restart
         assert teach.closed >= 1 and not list(config.home().rglob("*.wav"))
