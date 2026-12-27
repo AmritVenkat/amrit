@@ -70,8 +70,11 @@ class OllamaChat:
     async def stream(self, messages: list[dict]) -> AsyncIterator[str]:
         self._stats = CallStats(self.provider, self.model)
         started = time.perf_counter()
-        body = {"model": self.model, "messages": messages, "stream": True,
-                "keep_alive": self.keep_alive}
+        strict = any(m.get("json") for m in messages)     # our own mark: one steady JSON object
+        body = {"model": self.model, "stream": True, "keep_alive": self.keep_alive,
+                "messages": [{k: v for k, v in m.items() if k != "json"} for m in messages]}
+        if strict:
+            body |= {"format": "json", "options": {"temperature": 0}}
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 async with client.stream("POST", f"{self.url}/api/chat", json=body) as resp:

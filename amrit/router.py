@@ -15,6 +15,7 @@ reported, never silently mixed with another model's answer.
 from __future__ import annotations
 
 import json
+from contextvars import ContextVar
 from typing import AsyncIterator, Awaitable, Callable
 
 from amrit import config
@@ -28,6 +29,14 @@ Emit = Callable[..., Awaitable[None]]
 LOCAL_OFF = ("The local model is off, and this needs it: your mail, files and private chats "
              "never go to a cloud model. Turn it on in Access → Local model, or run: "
              "akshaya local on")
+
+
+# set by the agent while it handles anything about WhatsApp messages: every model call made
+# meanwhile, wherever it is, goes to the local model or fails. There is no cloud fallback.
+LOCAL_ONLY: ContextVar[bool] = ContextVar("local_only", default=False)
+NO_LOCAL = ("The local model isn't available. Anything about WhatsApp messages stays on this "
+            "laptop, so I didn't ask a cloud model, and nothing was sent. Start the Ollama app "
+            "(or run: akshaya local on), then ask me again.")
 
 
 class LocalOff(ModelError):
@@ -104,7 +113,7 @@ class Router:
             c.unload()
 
     def plan(self, task: str, messages: list[dict]) -> tuple[str, list[str]]:
-        if self.privacy or task == "private":
+        if self.privacy or task == "private" or LOCAL_ONLY.get():
             if not self.local_on:
                 raise LocalOff(LOCAL_OFF)
             return "private", ["ollama"]

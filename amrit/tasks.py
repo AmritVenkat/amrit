@@ -32,7 +32,7 @@ import time
 from pathlib import Path
 from urllib.parse import quote, quote_plus
 
-from amrit import contacts, screen
+from amrit import chats, contacts, screen
 from amrit.connectors import google as gg
 from amrit.redact import redact_obj
 from amrit.safety import expand, is_denied_file, is_denied_name, walk
@@ -90,6 +90,16 @@ matter ("in youtube", "on youtube", "i asked you to ..."), only what they want d
 add a step they did not ask for. Use {{"steps": []}} for questions about how something works,
 reminders, calendar, tasks, drafts, timers, volume, pause or next song, and anything not on the
 list.{before}"""
+# WhatsApp requests are read by the small local model on this laptop's CPU: short, with examples
+LOCAL_PROMPT = """Turn the message into steps, in order. Return ONLY JSON, nothing else. Allowed steps:
+{{"do":"send","to":person,"via":"whatsapp" or "gmail" or "any","file":"","text":message}}
+{{"do":"open_app","app":name}}  {{"do":"copy_file","file":words,"to":""}}  {{"do":"open_file","file":words}}
+Copy the person, message and file words exactly from the user. "file" only when they send a file,
+"it" when they say "this" or "it". Opening WhatsApp to send is not a step. A question: {{"steps":[]}}
+User: can u drop kavish a line on whatsapp that im running late
+{{"steps":[{{"do":"send","to":"kavish","via":"whatsapp","file":"","text":"im running late"}}]}}
+User: open explorer copy the lab record and send it to mom on whatsapp
+{{"steps":[{{"do":"open_app","app":"File Explorer"}},{{"do":"copy_file","file":"lab record","to":""}},{{"do":"send","to":"mom","via":"whatsapp","file":"it","text":""}}]}}{before}"""
 BEFORE = """
 
 Just before this, the user asked: {asked}
@@ -173,6 +183,9 @@ def looks_like_task(text: str, recent: bool = False) -> bool:
     if len(text) > 1500 or _ELSEWHERE.search(text):
         return False
     if not _NOT_TASK.search(text) and TASK_LIKE.search(text):
+        return True
+    m = re.match(r"^\W*" + _POLITE + r"(\w+)\s+\w+\s+\S", text, re.I)
+    if m and _near(m.group(1).lower(), ("whatsapp",), 0.85):      # "whatsap mano the notes"
         return True
     toks = _tokens(text)
     verb = any(_near(t, _VERBS) for t in toks)
@@ -258,6 +271,32 @@ def _service(text: str, before: str, choices: tuple[str, ...]) -> str | None:
         if said:
             return said[0] if len(said) == 1 else ""
     return None
+
+
+# "send mano the dbms notes": a file, unless they say it is the message
+_FILE_WORD = re.compile(r"\b(?:notes?|pdf|files?|photos?|pics?|images?|docs?|documents?|ppt|slides|"
+                        r"screenshots?|resume|cv|report|record|assignment|zip|video|folder)\b", re.I)
+_QUOTED = re.compile(r"[\"“:]|\b(?:saying|says|that|asking|tell|message|msg)\b", re.I)
+
+
+def tidy_local(obj: dict, text: str) -> dict:
+    """The small model's usual slips, put right by rules. A file always waits for a Yes, so
+    reading a message as a file is the safe way to be wrong."""
+    steps = [dict(s) for s in obj.get("steps") or [] if isinstance(s, dict)] \
+        if isinstance(obj.get("steps"), list) else []
+    steps = [s for s in steps if not (s.get("do") in ("open_file", "copy_file") and not s.get("file"))]
+    copied = False
+    for s in steps:
+        copied = copied or s.get("do") == "copy_file"
+        if s.get("do") != "send" or s.get("file"):
+            continue
+        said = str(s.get("text") or "")
+        if copied and (not said or _is_this(said)):
+            s.update(file="it", text="")
+        elif said and _FILE_WORD.search(said) and not _QUOTED.search(text):
+            words = [w for w in said.split() if not chats.names_whatsapp(w)]
+            s.update(file=" ".join(words), text="")
+    return {"steps": steps}
 
 
 def validate(obj, text: str, before: str = "") -> list[dict]:
@@ -954,6 +993,9 @@ class Tasks:
                 s["typed"] = _word_for_word(s, text)
             self._note(trigger, text, steps)
         else:
+            if (last and chats.about_messages(last["asked"]) and not chats.about_messages(text)
+                    and looks_like_task(text) and not _FIX.search(text)):
+                last = None                # its own request: a cloud model may read it, alone
             got = await plan(text, last)
             asked = last["asked"] if last else ""
             steps = validate(got, text) or (validate(got, text, asked) if last else [])

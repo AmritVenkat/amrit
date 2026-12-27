@@ -451,7 +451,7 @@ async def _card(daemon, args: dict, by: str) -> dict:
         if not set(_tokens(args["card"])) <= set(_tokens(args["text"])):
             return _res(False, "No card was answered: say its number.")
         hits = match_title(args["card"], pending, "title")
-    private = any(c["kind"] in ("organize", "undo_organize") for c in hits)
+    private = any(c["kind"] in ("organize", "undo_organize", "laptop_task") for c in hits)
     if len(hits) != 1:
         if not hits:
             return _res(False, "No waiting card matches, so nothing was answered. Ask for its number.")

@@ -29,7 +29,7 @@ from amrit import (chat_actions, chats, hackathons, obsidian, obsidian_notes, or
                    skills, tasks, toolroute)
 from amrit.search import SearchError, web_search
 from amrit.projects import project_detail
-from amrit.router import Router
+from amrit.router import LOCAL_ONLY, NO_LOCAL, Router
 
 Send = Callable[[dict], Awaitable[None]]
 
@@ -276,8 +276,28 @@ class Agent:
 
     async def chat(self, messages: list[dict], trigger: str, send: Send,
                    task: str = "chat") -> int:
-        """Answer the last user message. Streams text and events through `send`."""
+        """Answer the last user message. Streams text and events through `send`. Anything about
+        WhatsApp messages runs with LOCAL_ONLY set, so no cloud model can see it."""
+        async def marked(msg: dict) -> None:
+            if msg.get("type") == "done" and LOCAL_ONLY.get() and msg.get("text"):
+                self._mark_private(_WA + msg["text"])      # a later question must not carry it out
+            await send(msg)
+
+        token = LOCAL_ONLY.set(LOCAL_ONLY.get() or bool(messages)
+                               and chats.about_messages(messages[-1]["content"]))
+        try:
+            return await self._chat(messages, trigger, marked, task)
+        finally:
+            LOCAL_ONLY.reset(token)
+
+    def _whatsapp_in(self, messages: list[dict]) -> bool:
+        """Did an earlier turn of this chat hold anything about WhatsApp messages?"""
+        return any(chats.about_messages(m["content"]) if m["role"] == "user"
+                   else self._was_private(_WA + m["content"]) for m in messages)
+
+    async def _chat(self, messages: list[dict], trigger: str, send: Send, task: str) -> int:
         user_text = messages[-1]["content"] if messages else ""
+        about_wa, wa_before = LOCAL_ONLY.get(), self._whatsapp_in(messages[:-1])
         run_id = self.log.new_run(trigger, f"chat: {user_text[:60]}")
 
         async def emit(type: str, summary: str, **kw) -> None:
@@ -301,6 +321,8 @@ class Agent:
             async def say(piece: str) -> None:
                 await send({"type": "chunk", "text": piece})
 
+            if wa_before:                 # a note can be made from the earlier turns
+                LOCAL_ONLY.set(True)
             reply = await self.notes.handle(*ask, messages, trigger, say, emit,
                                             any(m["role"] == "assistant"
                                                 and self._was_private(m["content"])
@@ -354,9 +376,17 @@ class Agent:
 
         if (self.tasks is not None and trigger in chat_actions.INTERACTIVE
                 and self.tasks.wants(user_text, trigger)):
-            res = await self.tasks.handle(user_text, trigger,
-                                          lambda t, before: self._plan_task(t, before, emit),
-                                          emit)
+            try:
+                res = await self.tasks.handle(user_text, trigger,
+                                              lambda t, before: self._plan_task(t, before, emit),
+                                              emit)
+            except ModelError as e:       # only for WhatsApp: there is no cloud model to try
+                await emit("error", str(e), ok=False)
+                res = {"text": NO_LOCAL, "private": False}
+            if not res and about_wa and tasks.looks_like_task(user_text):
+                # never let the small model answer as if it had sent something
+                res = {"text": "I couldn't work out what to send, so nothing was sent. Say it like: "
+                               "send hi to Kavish on WhatsApp.", "private": False}
             if res:
                 if res["private"]:
                     self._mark_private(res["text"])
@@ -371,6 +401,9 @@ class Agent:
             found = await self._detect_action(user_text, emit)
             if found:
                 return await self._action(*found, messages, trigger, send, emit, run_id, task)
+
+        if wa_before:       # from here on the earlier turns can be part of a prompt
+            LOCAL_ONLY.set(True)
 
         if (self.hub and MAIL_LIST.search(user_text) and not MAIL_NOT_LIST.search(user_text)
                 and not BRIEF_INTENT.search(user_text) and not toolroute.PREFIX.match(user_text)):
@@ -455,6 +488,8 @@ class Agent:
                 state = self.about()
             except Exception as e:   # never break the chat over this
                 state = f"(live state unavailable: {type(e).__name__})"
+            if chats.names_whatsapp(state):      # a recipe or job about messages
+                LOCAL_ONLY.set(True)
             system += (f'\n\nAbout yourself:\n<data source="akshaya">\n{_esc(ABOUT_BOT)}\n\n'
                        f"Live state right now:\n{_esc(state)}\n</data>")
             await emit("tool_result", "akshaya.about ok", tool="akshaya.about")
@@ -473,8 +508,9 @@ class Agent:
         if task == "chat":
             can_search = any(k.available for p in ("tavily", "brave")
                              for k in self.router.keys.list(p))
-            pick = toolroute.choose(user_text, privacy=self.router.privacy,
-                                    private_ctx=has_file_content and not self.allow_cloud_snippets,
+            pick = toolroute.choose(user_text, privacy=self.router.privacy or about_wa,
+                                    private_ctx=LOCAL_ONLY.get() or has_file_content
+                                    and not self.allow_cloud_snippets,
                                     can_search=can_search, web_on=self.web_search_on,
                                     no_web=any(f'<data source="{s}"' in system
                                                for s in ("gmail", "brief", "file")))
@@ -507,7 +543,7 @@ class Agent:
                                "answer it, say so):\n" + "\n".join(
                                    f'<data source="web" url="{_attr(h["url"])}" title="{_attr(h["title"])}">'
                                    f'\n{_esc(h["snippet"])}\n</data>' for h in hits))
-        if has_file_content and not self.allow_cloud_snippets and task != "private":
+        if LOCAL_ONLY.get() or has_file_content and not self.allow_cloud_snippets:
             task = "private"
         ctx = self.memory.context_block(include_private=(task == "private")) if self.memory else ""
         system = system.replace(_CTX, "\n\n" + ctx if ctx else "", 1)
@@ -538,7 +574,8 @@ class Agent:
                 await send({"type": "chunk", "text": piece})
         except ModelError as e:
             await emit("error", str(e), ok=False)
-            await send({"type": "error", "message": str(e), "run_id": run_id})
+            await send({"type": "error", "message": NO_LOCAL if about_wa and not answer else str(e),
+                        "run_id": run_id})
             return run_id
 
         if held:   # the model answered with a search query: show the results themselves
@@ -648,15 +685,23 @@ class Agent:
         correct): the steps they asked for."""
         import json as _json
 
-        msgs = [{"role": "system", "content": tasks.PROMPT.format(
-                    before=tasks.BEFORE.format(**before) if before else "")},
+        if before and chats.about_messages(before["asked"]):
+            LOCAL_ONLY.set(True)
+        local = LOCAL_ONLY.get()          # the small model reads a shorter prompt, in less time
+        msgs = [{"role": "system", "content": (tasks.LOCAL_PROMPT if local else tasks.PROMPT).format(
+                    before=tasks.BEFORE.format(**before) if before else ""),
+                 **({"json": True} if local else {})},
                 {"role": "user", "content": text}]
         try:
             raw = "".join([p async for p in self.router.stream("quick", msgs, emit)])
             obj = _json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
-        except (ModelError, ValueError):
+        except (ModelError, ValueError) as e:
+            if local and isinstance(e, ModelError):
+                raise
             return None
-        return obj if isinstance(obj, dict) else None
+        if not isinstance(obj, dict):
+            return None
+        return tasks.tidy_local(obj, text) if local else obj
 
     async def _detect_action(self, text: str, emit) -> tuple[str, dict] | None:
         """One quick-model call on the user's own message: which action, if any."""
@@ -694,7 +739,9 @@ class Agent:
         block = _esc(said) + (f'\n<data source="akshaya">\n{_esc(data)}\n</data>' if data else "")
         system = (SYSTEM_PROMPT.format(bot=bot_name(), today=self.now().strftime("%A %d %B %Y"))
                   + f"\n\n{ACTION_NOTE}\n<action_result>\n{block}\n</action_result>")
-        private = bool(res.get("private"))
+        if data and chats.about_messages(str(data)):       # a card, job or recipe about messages
+            LOCAL_ONLY.set(True)
+        private = bool(res.get("private")) or LOCAL_ONLY.get()
         answer: list[str] = []
         try:
             async for piece in self.router.stream(
@@ -929,6 +976,8 @@ class Agent:
             await emit("tool_result", f"inbox.list ok ({len(cards)} waiting)", tool="inbox.list")
             # a tidy-up card lists file names, so those stay on the local model
             private = private or any(c["kind"] in ("organize", "undo_organize") for c in cards)
+            if any(c["kind"] == tasks.KIND or chats.about_messages(c["title"]) for c in cards):
+                LOCAL_ONLY.set(True)      # it holds a message to send
         if GITHUB_INTENT.search(text):
             await add("github", self.hub.github(emit), gh.summary_text)
         if LEETCODE_INTENT.search(text):
@@ -985,7 +1034,8 @@ class Agent:
         ]
         # summaries run locally: the chat may hold mail or file content. With the local model
         # off, a chat that stayed on the cloud is summarized there; a private one is skipped.
-        private = any(m["role"] == "assistant" and self._was_private(m["content"]) for m in turns)
+        private = self._whatsapp_in(turns) or any(
+            m["role"] == "assistant" and self._was_private(m["content"]) for m in turns)
         task = "private"
         if not self.router.local_on:
             if private:
@@ -1047,6 +1097,7 @@ class Agent:
 from amrit.untrusted import attr as _attr, esc as _esc  # noqa: E402  (kept as names here)
 
 _CTX = "\x00memory-context\x00"
+_WA = "\x00whatsapp\x00"          # marks a reply that holds something about WhatsApp messages
 
 
 def _json_objects(raw: str) -> list[dict]:

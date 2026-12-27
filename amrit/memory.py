@@ -205,7 +205,9 @@ class Memory:
         """Facts are the user's own words. Repo commit messages and chat summaries are
         not, so they go in an escaped <data> block."""
         parts: list[str] = []
-        facts = self.facts()
+        from amrit.chats import about_messages     # those stay on the local model
+
+        facts = [f for f in self.facts() if include_private or not about_messages(f["text"])]
         if facts:
             parts.append("What you know about the user (from `akshaya memory`):")
             for f in facts:
@@ -224,7 +226,8 @@ class Memory:
                     flags.append(f"{p['todos']} TODOs")
                 data.append(f"- {p['name']} ({stack}); last commit {age}: "
                              f"{p['last_commit_msg'][:60]}" + (f"; {', '.join(flags)}" if flags else ""))
-        sums = self.summaries(3, include_private=include_private)
+        sums = [s for s in self.summaries(3, include_private=include_private)
+                if include_private or not about_messages(s["text"])]
         if sums:
             data.append("Notes from recent conversations:")
             for s in sums:

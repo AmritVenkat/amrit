@@ -483,7 +483,9 @@ laptop's Downloads folder. Then:
 - `akshaya whatsapp search party --chat Kavish`, `akshaya whatsapp list`, `akshaya whatsapp forget Kavish`
 - or ask in chat: `what did Kavish say about the party on whatsapp`
 
-The chats stay on this laptop, and only the local model reads them.
+The chats stay on this laptop, and only the local model reads them. The same goes for requests to
+send a WhatsApp message and what you ask afterwards: if the local model isn't available, Akshaya
+says so and does not use a cloud model.
 
 For testing there is also `akshaya whatsapp link`, which reads all chats through wacli, an
 unofficial tool. **It breaks WhatsApp's terms and can get the number you scan restricted or

@@ -76,6 +76,16 @@ def mailed(monkeypatch):
 
 def setup(files, steps, **kw):
     d, model, local = make({PLAN: json.dumps({"steps": steps})})
+    other = local.stream
+
+    async def stream(messages):               # WhatsApp requests are read by the local model
+        if PLAN in messages[0]["content"]:
+            local.prompts.append(messages)
+            yield model.answers[PLAN]
+        else:
+            async for piece in other(messages):
+                yield piece
+    local.stream = stream
     d.tasks.m = Laptop(**kw)
     d.tasks.roots = [files]
     return d, model

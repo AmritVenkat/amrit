@@ -9,6 +9,7 @@ made from them stays off Telegram and cloud models.
 
 from __future__ import annotations
 
+import difflib
 import re
 import sqlite3
 import zipfile
@@ -228,7 +229,6 @@ def search(words: list[str], chat: str = "", sender: str = "", since: str = "", 
 _POLITE = r"^\W*(?:(?:hey|ok|okay|akshaya|please|pls|can you|could you|and)\W+)*"
 _ASKS = re.compile(_POLITE + r"(?:what|what's|when|did|does|has|have|who|where|which|search|find|look|"
                    r"summari[sz]e|show|check|read)\b", re.I)
-_WHATSAPP = re.compile(r"\bwhat'?s ?app\b|\bwatsapp\b", re.I)
 _ACT = re.compile(r"\b(?:and|then)\s+(?:then\s+)?(?:send|share|forward|open|play|reply|message|copy)\b", re.I)
 _ABOUT_APP = re.compile(r"\bwhat is what'?s ?app\b|\bwhat'?s ?app (?:web|status|call|account|number|group link)\b", re.I)
 _STOP = set("""a about all am an and any anything are at be been chat chats check conversation did do
@@ -249,13 +249,60 @@ HOW = ("I don't have any WhatsApp chats yet. On your phone, open a chat, tap the
        "Then run: akshaya whatsapp import")
 
 
+_NAME = re.compile(r"\bwh?a?t'?s[\s-]?ap+\b|\bwh?a?t[\s-]?sap+\b|\bwh?ats?ap+\b|"
+                   r"\b(?:on|in|via|through|by|using|open|check) wa\b", re.I)
+_OTHER = re.compile(r"\b(?:gmail|e-?mails?|mails?|telegram|claude|slack|discord|github)\b", re.I)
+_SEND = re.compile(
+    r"(?:^\W*|[,;.&:\]\"\n]\s*|\b(?:and|then|also|please|pls|plz|just|now|akshaya|hey|ok|okay|to|you|u|"
+    r"let'?s|instead)\s+)(?:(?:send|snd|forward|text|message|msg|ping|dm|shoot|drop)\s+(?!me\b|us\b)\S"
+    r"|reply\s+(?:to\s+)?\S|share\s+.{1,200}\b(?:to|with)\s+\w"
+    r"|(?:tell|inform)\s+(?!me\b|us\b|you\b|an?\b|the\b|about\b)\w)", re.I | re.S)
+_QUESTION = re.compile(_POLITE + r"(?:how|what|what's|why|explain|which|where|is|are|does|do i|i need to know|"
+                       r"write|code|debug|fix)\b", re.I)
+_SAID = re.compile(r"\b(?:say|says|said|tell|told|text(?:ed|s)?|messaged?|messages|msgs?|chats?|repl(?:y|ied)|"
+                   r"mention(?:ed)?|sent|send|ask(?:ed)?)\b", re.I)
+_MINE = re.compile(r"\b(?:my|new|unread|recent|any|latest)\s+(?:chats?|messages?|msgs?|texts|dms?)\b|"
+                   r"\b(?:texted|messaged|msged)\b", re.I)
+
+
+def names_whatsapp(text: str) -> bool:
+    return bool(_NAME.search(text)) or any(
+        difflib.SequenceMatcher(None, w, "whatsapp").ratio() >= 0.85
+        for w in re.findall(r"\w{6,10}", text.lower()))
+
+
+def about_messages(text: str) -> bool:
+    """Is this about WhatsApp messages: sending one, asking about them, or naming WhatsApp?
+    Then only the local model may read it. Leans to yes: a wrong yes is only slower."""
+    if re.match(r"\s*web\s*:", text, re.I):       # the user asked for the web in so many words
+        return False
+    if names_whatsapp(text):
+        return True
+    if _OTHER.search(text):
+        return False
+    return bool((_SEND.search(text) and not _QUESTION.match(text)) or _MINE.search(text)
+                or (_SAID.search(text) and _person(text)))
+
+
+def _person(text: str) -> bool:
+    """Does it name someone the user has a chat with or saved as a contact?"""
+    from amrit import contacts
+
+    have = set(re.findall(r"\w+", text.lower()))
+    for name in [c for c, *_ in chats()] + [r["name"] for r in contacts.list_all()]:
+        w = re.findall(r"\w+", name.lower())
+        if w and len(w[0]) > 2 and w[0] in have and w[0] not in _STOP:
+            return True
+    return False
+
+
 def asks(text: str) -> bool:
     """A question about past WhatsApp messages, not a request to send or open something."""
     if len(text) > 300 or not _ASKS.match(text) or _ACT.search(text) or _ABOUT_APP.search(text):
         return False
-    if _WHATSAPP.search(text):
+    if names_whatsapp(text):
         return True
-    return bool(re.search(r"\b(?:chats?|messages?|text(?:ed)?)\b", text, re.I)) and _named(text) != ""
+    return not _OTHER.search(text) and bool(_SAID.search(text)) and _person(text)
 
 
 def _named(text: str) -> str:
@@ -311,6 +358,6 @@ def as_data(rows: list[tuple[str, str, str, str]]) -> str:
 
 def plain(rows: list[tuple[str, str, str, str]]) -> str:
     """The answer when the local model can't run."""
-    return "I found these messages:\n" + "\n".join(
+    return "The local model isn't available, so here are the messages I found:\n" + "\n".join(
         f"- {at[:16]}, {who} in {chat}: {' '.join(text.split())[:160]}"
         for chat, at, who, text in rows[-8:])
