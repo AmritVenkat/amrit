@@ -62,3 +62,20 @@ false alarm in 17 minutes of other speech, same voice 0.73 to 0.92, other voice 
 
 Models: keyword spotter from k2-fsa/sherpa-onnx (Apache 2.0); WeSpeaker CAM++ voice model (trained on
 VoxCeleb, CC BY 4.0).
+
+## Two claps, the second name check, and speed
+
+- **Two claps** open the ear without a spoken answer (`amrit/clap.py`, plain arithmetic, about
+  0.2% of a core). One clap, three claps, knocks and speech are not a call. Anybody can clap, so
+  the request that follows must still be in the owner's voice. Turn it off with `clap = false`
+  under `[wake]` in config.toml. It was tuned on made-up claps, not on a real microphone.
+- **The name is checked twice.** After the spotter and the voice match, Whisper or the live words
+  must have heard something like the name too; otherwise the request is dropped, no chat model
+  sees it, and the log says only that it was ignored. Not needed after "Yes?" or after claps.
+- **Saved spellings are filtered again on load**, because an early recording stored ordinary
+  phrases such as "can I" as the name.
+- **The text is begun 0.3 s into a pause** and used if the pause turns out to be the end. The voice
+  is matched first: no text is made of another voice.
+- **Models stay ready** while hands-free is on and memory allows: they are loaded when
+  `keep_ready_free_gb` (2.5) is free, and let go below 1 GB less than that. On a full laptop the
+  first request after a break still has to load them.
