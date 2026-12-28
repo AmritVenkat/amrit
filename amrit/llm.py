@@ -38,6 +38,11 @@ class ModelError(RuntimeError):
     pass
 
 
+# The longest answer the local model may write. Without a limit Ollama lets a small model that
+# lost its way write for ever: past the 4096-token context it no longer sees the question.
+MAX_LOCAL_TOKENS = 1536
+
+
 class OllamaChat:
     provider = "ollama"
 
@@ -72,9 +77,11 @@ class OllamaChat:
         started = time.perf_counter()
         strict = any(m.get("json") for m in messages)     # our own mark: one steady JSON object
         body = {"model": self.model, "stream": True, "keep_alive": self.keep_alive,
+                "options": {"num_predict": MAX_LOCAL_TOKENS},
                 "messages": [{k: v for k, v in m.items() if k != "json"} for m in messages]}
         if strict:
-            body |= {"format": "json", "options": {"temperature": 0}}
+            body["format"] = "json"
+            body["options"]["temperature"] = 0
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 async with client.stream("POST", f"{self.url}/api/chat", json=body) as resp:
@@ -97,6 +104,8 @@ class OllamaChat:
                         if chunk.get("done"):
                             self._stats.prompt_tokens = int(chunk.get("prompt_eval_count", 0))
                             self._stats.output_tokens = int(chunk.get("eval_count", 0))
+                            if chunk.get("done_reason") == "length":
+                                self._stats.extra["cut"] = True
         except httpx.ConnectError as e:
             raise ModelError(
                 f"Can't reach Ollama at {self.url}. Is it running? Start the Ollama app."

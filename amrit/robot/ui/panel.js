@@ -311,18 +311,44 @@ function addMsg(role, text) {
   return node;
 }
 let chatStreaming = false;
+let turn = null;      // the answer being made: { id, end }
+function setBusy(on) {
+  chatBusy = on;
+  if (!on) chatStreaming = false;
+  $("#send").hidden = on;
+  $("#stop").hidden = !on;
+  $("#stop").disabled = false;
+  $("#send").disabled = on || !$("#input").value.trim();
+}
+// Asks the laptop to stop. Its last message then says what was really done, so an action that
+// was already under way (a message being sent) is never shown as stopped.
+function stopChat() {
+  const t = turn;
+  if (!t || $("#stop").disabled) return;
+  $("#stop").disabled = true;
+  const label = $("#thinkingText");
+  if (label) label.textContent = "Stopping";
+  call("chat_stop", { stop_id: t.id }, (m) => { if (m.type === "error" || !m.found) t.end(); });
+}
 function send(text) {
   text = text.trim();
   if (!text || chatBusy) return;
-  chatBusy = true;
-  $("#send").disabled = true;
+  setBusy(true);
   history.push({ role: "user", content: text });
   addMsg("user", text);
   const bot = addMsg("bot");
   const body = $(".md", bot);
   body.append(el("div", { class: "thinking" }, el("span", { class: "dotring" }), el("span", { id: "thinkingText", text: "Working on it" })));
   let acc = "";
-  call("chat", { messages: history.slice(-24) }, (m) => {
+  const stopped = () => {      // what was written stays, and the next question can build on it
+    if (acc) { body.innerHTML = md(acc); history.push({ role: "assistant", content: acc }); }
+    else { body.replaceChildren(); history.pop(); }
+    bot.append(el("div", { class: "where", text: "Stopped" }));
+  };
+  const finish = () => { turn = null; setBusy(false); body.classList.remove("caret"); };
+  const mine = turn = { id: crypto.randomUUID(), end: () => { if (turn === mine) { finish(); stopped(); } } };
+  call("chat", { messages: history.slice(-24), stop_id: mine.id }, (m) => {
+    if (turn !== mine) return;       // stopped, or a new chat was started
     if (m.type === "chunk") {
       chatStreaming = true;
       Core.pulse();
@@ -331,8 +357,11 @@ function send(text) {
       body.classList.add("caret");
       bot.scrollIntoView({ block: "end" });
     } else if (m.type === "done" || m.type === "error") {
-      body.classList.remove("caret");
-      if (m.type === "error") {
+      finish();
+      if (m.type === "done" && m.stopped) {
+        acc = m.text;
+        stopped();
+      } else if (m.type === "error") {
         body.replaceChildren(el("p", { class: "warn", text: "Couldn't answer: " + m.message }));
       } else {
         acc = m.text || acc;
@@ -340,14 +369,12 @@ function send(text) {
         history.push({ role: "assistant", content: acc });
         bot.append(el("div", { class: m.private ? "where local" : "where", text: m.private ? "Answered on this laptop" : "" }));
       }
-      chatBusy = false;
-      chatStreaming = false;
-      $("#send").disabled = !$("#input").value.trim();
       bot.scrollIntoView({ block: "end" });
     }
   });
 }
 function newChat() {
+  if (turn) { stopChat(); turn = null; setBusy(false); }
   if (history.length >= 2) call("chat_end", { messages: history.slice() });
   history.length = 0;
   $("#thread").replaceChildren();
@@ -697,7 +724,9 @@ function wire() {
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#composer").requestSubmit(); }
   });
-  $("#composer").addEventListener("submit", (e) => { e.preventDefault(); const v = input.value; input.value = ""; grow(); send(v); });
+  $("#composer").addEventListener("submit", (e) => { e.preventDefault(); if (chatBusy) return; const v = input.value; input.value = ""; grow(); send(v); });
+  $("#stop").addEventListener("click", () => { stopChat(); input.focus(); });
+  $("#view-chat").addEventListener("keydown", (e) => { if (e.key === "Escape" && chatBusy) stopChat(); });
   for (const p of $$(".suggest .pill")) p.addEventListener("click", () => send(p.textContent));
   $("#newChat").addEventListener("click", newChat);
   $("#scoutBtn").addEventListener("click", runScout);

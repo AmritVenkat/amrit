@@ -39,6 +39,7 @@ from amrit.voice_service import VoiceService, key_label
 from amrit import wake as wake_module
 from amrit.wake import WakeError, WakeService
 from amrit.router import Router
+from amrit.stopping import STOP, Stop
 from amrit.untrusted import esc
 
 MAX_LINE = 16 * 1024 * 1024
@@ -100,6 +101,7 @@ class Daemon:
         self._server: asyncio.base_events.Server | None = None
         self._stop = asyncio.Event()
         self._tasks: set[asyncio.Task] = set()
+        self._stops: dict[str, Stop] = {}      # running chats a client can stop, by its id
         self._agent_gate = agent_bridge.PushGate()
         self.claude = agent_bridge.SessionTracker()      # what each Claude Code session does
         self.remote = RemoteLink(self, _owner_only)     # the phone app's link
@@ -892,16 +894,33 @@ class Daemon:
         if task not in self.cfg.routes:
             task = "chat"
         turn = recipes.Turn()
+        stop, stop_id = Stop(), str(params.get("stop_id") or "")
 
         async def watched(msg: dict) -> None:
             turn.see(msg)
-            if msg.get("type") == "done":   # before it goes out, so the caller sees the offer
+            if msg.get("type") == "done" and not msg.get("stopped"):   # before it goes out, so the caller sees the offer
                 card = self.offer_recipe(clean[-1]["content"], turn)
                 if card:
                     await send({"type": "event", "event": card})
             await send(msg)
 
-        await self.agent.chat(clean, params.get("trigger", "you"), watched, task=task)
+        if stop_id:
+            self._stops[stop_id] = stop
+        token = STOP.set(stop)
+        try:
+            await self.agent.chat(clean, params.get("trigger", "you"), watched, task=task)
+        finally:
+            STOP.reset(token)
+            if self._stops.get(stop_id) is stop:
+                del self._stops[stop_id]
+
+    async def _m_chat_stop(self, params, send, reader) -> None:
+        """Stop the running chat that was started with this stop_id. Its own `done` (with
+        "stopped") says when it has ended; an action under way finishes first."""
+        stop = self._stops.get(str(params.get("stop_id") or ""))
+        if stop:
+            stop.stop()
+        await send({"type": "chat_stop", "found": stop is not None})
 
     # ---- voice: local protocol only, never in REMOTE_ALLOWED or the panel ----
 

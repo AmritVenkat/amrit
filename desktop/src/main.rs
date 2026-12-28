@@ -32,7 +32,7 @@ use tauri_plugin_opener::OpenerExt;
 const ALLOWED: &[&str] = &[
     "chat", "inbox", "decide", "brief", "morning", "local", "tasks", "calendar", "leetcode", "github",
     "mail", "scout", "timer", "capture", "privacy", "robot_state", "status", "google_changed",
-    "chat_end", "access", "google_logout", "profile_get", "profile_save", "vault_list", "vault_update",
+    "chat_stop", "chat_end", "access", "google_logout", "profile_get", "profile_save", "vault_list", "vault_update",
     "vault_remove", "vault_status", "vault_setup", "vault_unlock", "vault_lock", "vault_change",
     "job_list", "job_pause", "job_resume", "job_delete", "job_run",
     "skill_list", "skill_add", "skill_update", "skill_delete", "skill_log", "skill_unlog",

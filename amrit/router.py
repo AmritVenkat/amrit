@@ -15,6 +15,7 @@ reported, never silently mixed with another model's answer.
 from __future__ import annotations
 
 import json
+from contextlib import aclosing
 from contextvars import ContextVar
 from typing import AsyncIterator, Awaitable, Callable
 
@@ -22,6 +23,7 @@ from amrit import config
 from amrit.events import EventLog
 from amrit.keys import KeyStore
 from amrit.llm import CallStats, ModelError, OllamaChat
+from amrit.stopping import STOP, stoppable
 from amrit.providers import AuthFailed, GeminiChat, GroqChat, ProviderError, RateLimited
 
 Emit = Callable[..., Awaitable[None]]
@@ -136,8 +138,17 @@ class Router:
     async def stream(self, task: str, messages: list[dict], emit: Emit,
                      info: dict | None = None) -> AsyncIterator[str]:
         """Yield the answer. `info`, if given, gets this call's own stats/key/route: read
-        those, not last_*, which another concurrent request may have overwritten."""
+        those, not last_*, which another concurrent request may have overwritten.
+        Raises Stopped when the user stops the chat this call belongs to."""
+        async with aclosing(stoppable(self._stream(task, messages, emit, info))) as pieces:
+            async for piece in pieces:
+                yield piece
+
+    async def _stream(self, task: str, messages: list[dict], emit: Emit,
+                      info: dict | None) -> AsyncIterator[str]:
         task, routes = self.plan(task, messages)
+        if (stop := STOP.get()) is not None and task == "private":
+            stop.private = True
         await emit("plan", f"task={task}  route: {' → '.join(routes)}"
                    + ("  (privacy mode)" if self.privacy else ""), task=task, routes=routes)
         usage = self.log.tokens_today()
@@ -149,8 +160,9 @@ class Router:
 
             if provider == "ollama":
                 try:
-                    async for piece in client.stream(messages):
-                        yield piece
+                    async with aclosing(client.stream(messages)) as pieces:
+                        async for piece in pieces:
+                            yield piece
                 except ModelError as e:
                     failures.append(str(e))
                     break
@@ -176,9 +188,10 @@ class Router:
                     continue
                 started = False
                 try:
-                    async for piece in client.stream(messages, secret):
-                        started = True
-                        yield piece
+                    async with aclosing(client.stream(messages, secret)) as pieces:
+                        async for piece in pieces:
+                            started = True
+                            yield piece
                 except RateLimited as e:
                     if started:
                         raise ModelError(f"{route} stopped mid-answer: rate limited") from e

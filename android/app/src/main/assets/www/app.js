@@ -389,9 +389,11 @@ function fitting(messages) {
 
 // Runs one streamed answer (chat, recipe or job) into a new bubble.
 async function answer(method, params) {
+  const stopId = method === "chat" && has("chat_stop") ? crypto.randomUUID() : null;
+  if (stopId) params = { ...params, stop_id: stopId };
   const box = bubble("bot");
   box.innerHTML = SPIN;
-  let text = "", failed = "", painting = false, finished = false;
+  let text = "", failed = "", painting = false, finished = false, stopped = false;
   const paint = () => {
     painting = false;
     const log = $("log"), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
@@ -401,12 +403,15 @@ async function answer(method, params) {
   setChatting(true);
   current = stream(method, params, (m) => {
     if (m.type === "chunk") text += m.text || "";
-    else if (m.type === "done") { finished = true; text = m.text || text; }
+    else if (m.type === "done") { finished = true; stopped = !!m.stopped; text = m.text || text; }
     else if (m.type === "error") failed = m.message || "Akshaya reported an error.";
     else return;
     if (!painting) { painting = true; requestAnimationFrame(paint); }
   });
   const mine = current;
+  mine.stopId = stopId;
+  $("stopbtn").hidden = !stopId;
+  $("sendbtn").hidden = !!stopId;
   const error = await mine.promise;
   if (current !== mine) return null;   // "new chat" was pressed
   current = null;
@@ -416,13 +421,27 @@ async function answer(method, params) {
   if (error) bubble("note", explain(error));
   else if (failed) bubble("note", failed);
   else if (!finished) bubble("note", "The answer was cut off.");
-  if (finished) happy();
-  return finished ? text : null;
+  if (stopped) bubble("note", "Stopped");
+  else if (finished) happy();
+  return finished && (text || !stopped) ? text : null;
+}
+
+// The laptop ends the answer and says what was really done: an action already under way finishes.
+function stopChat() {
+  const c = current;
+  if (!c || !c.stopId || $("stopbtn").disabled) return;
+  $("stopbtn").disabled = true;
+  ask("chat_stop", { stop_id: c.stopId }, 15000)
+    .then((m) => { if (!m.found && current === c) c.cancel(); })
+    .catch(() => { if (current === c) c.cancel(); });
 }
 
 function setChatting(on) {
   chatting = on;
   $("sendbtn").disabled = on || !up;
+  $("sendbtn").hidden = false;
+  $("stopbtn").hidden = true;
+  $("stopbtn").disabled = false;
   paintState();
 }
 
@@ -458,7 +477,7 @@ function restoreChat() {
 function newChat() {
   const old = history;
   history = [];
-  if (current) { const c = current; current = null; c.cancel(); setChatting(false); }
+  if (current) { const c = current; stopChat(); current = null; c.cancel(); setChatting(false); }
   $("log").replaceChildren();
   save("chat", []);
   if (up && old.length > 1 && has("chat_end")) ask("chat_end", { messages: fitting(old) }, 120000).catch(() => {});
@@ -764,6 +783,7 @@ $("refresh").onclick = () => { if (up) refreshAll(true); else retryNow(); };
 $("inboxrefresh").onclick = () => { $("decided").textContent = ""; if (up) loadInbox(); else retryNow(); };
 $("savedrefresh").onclick = () => { if (up) loadSaved(); else retryNow(); };
 $("newchat").onclick = newChat;
+$("stopbtn").onclick = stopChat;
 $("unpair").onclick = () => { if (confirm("Unpair this phone from your laptop?")) unpair(); };
 
 const msg = $("msg");

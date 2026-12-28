@@ -45,7 +45,7 @@ Errors inside a running call arrive as a `{"type": "error", "message": str}` lin
 cut (local-only turned on, device revoked) ends without the final chunk: treat it as an error.
 
 ### Methods the phone may call (REMOTE_ALLOWED)
-`status`, `robot_state`, `brief`, `chat`, `chat_end`, `inbox` (pending cards), `decide`
+`status`, `robot_state`, `brief`, `chat`, `chat_stop`, `chat_end`, `inbox` (pending cards), `decide`
 `{id, yes}`, `recipe_list`, `recipe_run`, `job_list`, `job_pause`, `job_resume`, `job_run`,
 `timer`, `morning` (read the saved drop), `watch` (with `human: true`), `log`.
 Never: anything `vault_*`, keys, google/health login, profile writes, files, shutdown.

@@ -31,7 +31,7 @@ UI_DIR = Path(__file__).with_name("ui")
 # what the page may ask the daemon for (no shutdown, no key or file-index admin)
 ALLOWED = {"chat", "inbox", "decide", "brief", "morning", "local", "tasks", "calendar", "leetcode", "github",
            "mail", "scout", "timer", "capture", "privacy", "robot_state", "status",
-           "google_changed", "chat_end", "access", "google_logout",
+           "google_changed", "chat_stop", "chat_end", "access", "google_logout",
            "profile_get", "profile_save", "vault_list", "vault_update", "vault_remove",
            "vault_status", "vault_setup", "vault_unlock", "vault_lock", "vault_change", "job_list",
            "job_pause", "job_resume", "job_delete", "job_run",

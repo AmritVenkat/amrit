@@ -21,7 +21,9 @@ SHOWN = 8
 CACHE_S = 1800
 _cache: dict = {"t": 0.0, "items": [], "failed": []}
 
-_HACK = re.compile(r"\b(hackathons?|hackthons?|hackatons?|buildathons?|devpost|unstop)\b", re.I)
+# a bare "hack" only counts as a list ("all hack", "list of hacks"): it is also a trick or a verb
+_HACK = re.compile(r"\b(hackathons?|hackthons?|hackatons?|buildathons?|devpost|unstop|"
+                   r"(?:all|list|list of|open|upcoming|new)(?: the| my)? hacks?)\b", re.I)
 _FIND = re.compile(
     r"\b(find|check|list|show|search|look|which|any|what|give|get|suggest|recommend|upcoming|open|"
     r"dead ?lin\w*|clos(?:e|es|ing)|regist\w*|submissions?|week|weekend|month|today|tomorrow|"
@@ -108,6 +110,73 @@ def asks(text: str) -> bool:
                 and not _OTHER.search(text) and not _ELSEWHERE.search(text))
 
 
+_IN_INBOX = re.compile(r"\b(inbox|cards?|pending|approvals?)\b", re.I)
+# a decision, a question about them, or real mail: not "show me the list"
+_NOT_INBOX = re.compile(
+    r"\b(how|why|when|best|top|recommend|should|which (?:one|is)|explain|summar\w+|compare|"
+    r"add|put|save|send|move|make|create|approve|reject|decline|accept|delete|remove|clear|"
+    r"say|yes|no|mails?|e-?mails?|gmail|write|draft|plan|remind|ideas?)\b", re.I)
+
+
+def asks_inbox(text: str) -> bool:
+    """"all hackathons from the inbox": the hackathon cards waiting for a Yes or No."""
+    return bool(re.search(r"\bhack\w*", text, re.I) and _IN_INBOX.search(text)
+                and len(text) < 120 and not _NOT_INBOX.search(text))
+
+
+def _alike(a: dict, b: dict) -> bool:
+    """The scout can file one event twice, under a shorter and a longer name."""
+    x, y = sorted((a["key"], b["key"]), key=len)
+    da, db = a["deadline"], b["deadline"]
+    return len(x) >= 8 and y.startswith(x) and (da == db or not da or not db)
+
+
+def inbox_answer(cards: list[dict]) -> str:
+    """Every waiting hackathon card once, soonest deadline first. No model: a small one given
+    54 cards starts listing the same few again and again."""
+    if not cards:
+        return "**No hackathons are waiting in your inbox.**"
+    rows: list[dict] = []
+    for c in sorted(cards, key=lambda c: c["id"]):
+        p = c.get("payload") or {}
+        try:
+            day = date.fromisoformat(str(p.get("deadline") or "")[:10])
+        except ValueError:
+            day = None
+        row = {"ids": [c["id"]], "name": _clean(c["title"]), "deadline": day,
+               "url": str(p.get("url") or ""), "mode": str(p.get("mode") or ""),
+               "key": re.sub(r"\b20\d\d\b|\bhackathon\b|[^a-z0-9]", "", c["title"].lower())}
+        twin = next((r for r in rows if _alike(r, row)), None)
+        if twin:
+            twin["ids"] += row["ids"]
+            for k in ("deadline", "url", "mode"):
+                twin[k] = twin[k] or row[k]
+        else:
+            rows.append(row)
+    n = len(rows)
+    head = f"**{n} hackathon{'s are' if n > 1 else ' is'} waiting in your inbox.**"
+    if n > 1:
+        head += " Soonest deadline first."
+    if len(cards) > n:
+        head += f" ({len(cards)} cards: some look like the same event twice.)"
+    out = []
+    for r in sorted(rows, key=lambda r: (r["deadline"] or date.max, r["ids"][0])):
+        name = f"[{r['name']}]({_safe_url(r['url'])})" if r["url"].startswith("http") else r["name"]
+        bits = [f"closes **{_day(r['deadline'])}**" if r["deadline"] else "no date given",
+                _clean(r["mode"]), "card " + ", ".join(f"#{i}" for i in r["ids"])]
+        out.append(f"- {name}: " + " · ".join(b for b in bits if b))
+    return f"{head}\n\n" + "\n".join(out) + "\n\nSay Yes or No to them in the Inbox tab."
+
+
+def _clean(name: str) -> str:
+    """Names come from the sites: no markdown of theirs may break the link."""
+    return re.sub(r"\s+", " ", re.sub(r"[\[\]*_`|<>]", " ", name)).strip()[:90]
+
+
+def _safe_url(url: str) -> str:
+    return re.sub(r"[()\s<>]", lambda m: f"%{ord(m.group()):02X}", url)
+
+
 def fetch() -> tuple[list[dict], list[str]]:
     """Every open hackathon on both sites, and the sites that did not answer. Kept 30 min."""
     if _cache["items"] and time.time() - _cache["t"] < CACHE_S:
@@ -157,9 +226,7 @@ def _line(h: dict) -> str:
     left = h["days_left"]
     when = ("today" if left == 0 else "tomorrow" if left == 1
             else _day(date.fromisoformat(h["deadline"])))
-    # names come from the sites: no markdown of theirs may break the link
-    name = re.sub(r"\s+", " ", re.sub(r"[\[\]*_`|<>]", " ", h["name"])).strip()[:90]
-    url = re.sub(r"[()\s<>]", lambda m: f"%{ord(m.group()):02X}", h["url"])
+    name, url = _clean(h["name"]), _safe_url(h["url"])
     mode = "in person" if h["mode"] == "offline" else h["mode"]
     bits = [mode, h["prize"], f"{h['registrations']:,} joined" if h["registrations"] else "",
             h["source"].capitalize()]

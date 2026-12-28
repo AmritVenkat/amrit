@@ -23,13 +23,14 @@ from amrit.connectors import leetcode as lc
 from amrit.files import FileIndex
 from amrit.hub import ConnectorError, Hub, brief_text
 from amrit.naming import bot_name
-from amrit.llm import ModelError
+from amrit.llm import CallStats, ModelError
 from amrit.memory import Memory
 from amrit import (chat_actions, chats, hackathons, obsidian, obsidian_notes, organize, recipes, screen,
                    skills, tasks, toolroute)
 from amrit.search import SearchError, web_search
 from amrit.projects import project_detail
 from amrit.router import LOCAL_ONLY, NO_LOCAL, Router
+from amrit.stopping import STOP, TOO_LONG, Stopped, or_stop, unlooped
 
 Send = Callable[[dict], Awaitable[None]]
 
@@ -278,7 +279,14 @@ class Agent:
                    task: str = "chat") -> int:
         """Answer the last user message. Streams text and events through `send`. Anything about
         WhatsApp messages runs with LOCAL_ONLY set, so no cloud model can see it."""
+        said, run = [], 0        # what the user has seen so far, for a chat they stop
+
         async def marked(msg: dict) -> None:
+            nonlocal run
+            if msg.get("type") == "chunk":
+                said.append(msg["text"])
+            elif msg.get("type") == "event" and not run:
+                run = msg["event"].get("run_id") or 0
             if msg.get("type") == "done" and LOCAL_ONLY.get() and msg.get("text"):
                 self._mark_private(_WA + msg["text"])      # a later question must not carry it out
             await send(msg)
@@ -287,6 +295,14 @@ class Agent:
                                and chats.about_messages(messages[-1]["content"]))
         try:
             return await self._chat(messages, trigger, marked, task)
+        except Stopped:
+            text, private = "".join(said).strip(), STOP.get().private
+            if text and private:
+                self._mark_private(text)
+            self.log.emit("system", "answer stopped by you", run_id=run, trigger=trigger)
+            await marked({"type": "done", "run_id": run, "text": text, "stopped": True,
+                          "private": private, "sensitive": private})
+            return run
         finally:
             LOCAL_ONLY.reset(token)
 
@@ -404,6 +420,19 @@ class Agent:
 
         if wa_before:       # from here on the earlier turns can be part of a prompt
             LOCAL_ONLY.set(True)
+
+        if self.approvals and hackathons.asks_inbox(user_text):
+            await emit("tool_call", "inbox.list  cards waiting for your yes/no", tool="inbox.list")
+            cards = [c for c in self.approvals.list("pending", 200) if c["kind"] == "hackathon"]
+            await emit("tool_result", f"inbox.list ok ({len(cards)} waiting)", tool="inbox.list")
+            reply = hackathons.inbox_answer(cards)
+            # names found in the user's mail keep the rest of the chat on this laptop
+            private = any((c.get("payload") or {}).get("source") == "gmail" for c in cards)
+            if private:
+                self._mark_private(reply)
+            await send({"type": "chunk", "text": reply})
+            await send({"type": "done", "run_id": run_id, "text": reply})
+            return run_id
 
         if (self.hub and MAIL_LIST.search(user_text) and not MAIL_NOT_LIST.search(user_text)
                 and not BRIEF_INTENT.search(user_text) and not toolroute.PREFIX.match(user_text)):
@@ -524,7 +553,7 @@ class Agent:
                 for q in queries:
                     await emit("tool_call", f'web.search  "{_clip(q, 60)}"', tool="web.search")
                     try:
-                        res = await asyncio.to_thread(web_search, self.router.keys, q, per)
+                        res = await or_stop(asyncio.to_thread(web_search, self.router.keys, q, per))
                     except SearchError as e:
                         await emit("tool_result", f"web.search failed: {e}", tool="web.search",
                                    ok=False)
@@ -562,9 +591,10 @@ class Agent:
 
         answer: list[str] = []
         info: dict = {}
+        cut: dict = {}
         held = bool(web_hits)    # hold back a reply that starts like a bare search query
         try:
-            async for piece in self.router.stream(task, full, emit, info):
+            async for piece in unlooped(self.router.stream(task, full, emit, info), cut):
                 answer.append(piece)
                 if held:
                     start = "".join(answer).lstrip(" \n*`\"'").lower()
@@ -583,6 +613,13 @@ class Agent:
                 f"- {h['title']}: {h['url']}" for h in web_hits[:8])]
             await send({"type": "chunk", "text": answer[0]})
 
+        if "stats" not in info:      # ended before the model was done: it never reported
+            info.update(stats=CallStats("model", "answer cut short"), key="-")
+        if info["stats"].extra.get("cut"):
+            cut.setdefault("text", "".join(answer).rstrip() + f"\n\n{TOO_LONG}")
+        if "text" in cut:
+            await emit("system", "answer ended early: it was repeating itself or too long")
+            answer = [cut["text"]]
         answer = [_cite_links("".join(answer))]
         st, key_label = info["stats"], info["key"]
         if task == "private":
@@ -614,7 +651,7 @@ class Agent:
         """Open hackathons with their real deadlines, from Devpost and Unstop."""
         name = "feeds.hackathons"
         await emit("tool_call", f"{name}  devpost + unstop", tool=name)
-        items, failed = await asyncio.to_thread(hackathons.fetch)
+        items, failed = await or_stop(asyncio.to_thread(hackathons.fetch))
         await emit("tool_result", f"{len(items)} open hackathons"
                    + (f" ({', '.join(failed)} failed)" if failed else ""), tool=name, ok=bool(items))
         # "add these to my inbox" only trusts links that were really fetched
@@ -662,13 +699,17 @@ class Agent:
     async def _local(self, system: str, text: str, plain: str, send: Send, emit) -> str:
         """An answer from the local model, or `plain` when it can't run."""
         answer: list[str] = []
+        cut: dict = {}
         try:
-            async for piece in self.router.stream("private", [
-                    {"role": "system", "content": system}, {"role": "user", "content": text}], emit):
+            async for piece in unlooped(self.router.stream("private", [
+                    {"role": "system", "content": system}, {"role": "user", "content": text}],
+                    emit), cut):
                 answer.append(piece)
                 await send({"type": "chunk", "text": piece})
         except ModelError:
             pass
+        if "text" in cut:
+            return cut["text"]
         if not "".join(answer).strip():
             answer = [plain]
             await send({"type": "chunk", "text": plain})
@@ -719,10 +760,13 @@ class Agent:
         """Run the action, then report only what really happened."""
         name = f"akshaya.action {action}"
         await emit("tool_call", name, tool=name)
+        running = STOP.set(None)      # an action, and what it starts, is never cut half way
         try:
             res = await self.act(action, args, trigger)
         except Exception as e:   # never break the chat
             res = {"ok": False, "text": f"It failed: {type(e).__name__}: {str(e)[:160]}"}
+        finally:
+            STOP.reset(running)
         await emit("tool_result", f"{name} {'ok' if res['ok'] else 'not done'}", tool=name,
                    ok=res["ok"])
 
@@ -751,6 +795,8 @@ class Agent:
                 await send({"type": "chunk", "text": piece})
         except ModelError:
             pass
+        except Stopped:       # it has already happened: say so, in full
+            answer = []
         if not "".join(answer).strip():   # no model: say it plainly
             answer = [said.partition(": ")[2] + (f"\n{data}" if data else "")]
             await send({"type": "chunk", "text": answer[0]})

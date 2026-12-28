@@ -29,7 +29,7 @@ from amrit.redact import redact
 
 TAILNET = ipaddress.ip_network("100.64.0.0/10")
 REMOTE_ALLOWED = frozenset({
-    "status", "robot_state", "brief", "chat", "chat_end", "inbox", "decide", "recipe_list",
+    "status", "robot_state", "brief", "chat", "chat_stop", "chat_end", "inbox", "decide", "recipe_list",
     "recipe_run", "job_list", "job_pause", "job_resume", "job_run", "timer", "morning", "watch",
     "log", "deck", "deck_state", "deck_screen", "deck_screen_set", "skill_list", "skill_add",
     "skill_update", "skill_delete", "skill_log", "skill_unlog", "skill_plan", "skill_milestone",
@@ -179,12 +179,21 @@ def remote_params(method: str, p: dict) -> dict:
         raw = p.get("messages")
         return [m for m in raw if isinstance(m, dict)] if isinstance(raw, list) else []
 
+    def stop_id() -> str:
+        v = p.get("stop_id")
+        if not isinstance(v, str) or not re.fullmatch(r"[\w-]{8,64}", v):
+            raise ValueError("bad stop_id")
+        return "app:" + v       # a phone only ever stops a chat a phone started
+
     if method.startswith("skill_"):
         return _skill_params(method, p)
     if method == "chat":
         task = p.get("task")
         return {"messages": messages(), "trigger": "app",
-                **({"task": task} if isinstance(task, str) else {})}
+                **({"task": task} if isinstance(task, str) else {}),
+                **({"stop_id": stop_id()} if p.get("stop_id") is not None else {})}
+    if method == "chat_stop":
+        return {"stop_id": stop_id()}
     if method == "chat_end":
         return {"messages": messages()}
     if method == "brief":
