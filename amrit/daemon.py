@@ -46,6 +46,7 @@ MAX_LINE = 16 * 1024 * 1024
 HEARTBEAT_S = 15
 JOB_TICK_S = 30
 OBSIDIAN_TICK_S = 15
+MUSIC_FRESH_S = 20      # the desktop app repeats what plays every 10 s
 JOB_TIMEOUT_S = 900    # a stuck model must not block every later job
 
 
@@ -82,6 +83,9 @@ class Daemon:
         self.agent.act = self.chat_action
         self.tasks = tasks.Tasks(self)                   # multi-step tasks across apps
         self.agent.tasks = self.tasks
+        self._music: dict = {}                           # what the Music tab last reported
+        self._music_at = float("-inf")
+        self._music_busy = False
         self.agent.notes = obsidian_notes.Notes(self)    # the user's Obsidian notes
         self.agent.claude_status = lambda: self.claude.summary()
         self._morning_lock = asyncio.Lock()
@@ -1696,6 +1700,42 @@ class Daemon:
             await send({"type": "error", "message": str(e)})
             return
         await send({"type": "deck", "ok": True, "action": action})
+
+    async def _m_music_report(self, params, send, reader) -> None:
+        """From the desktop app only: what its Music tab plays. Kept in memory, never logged."""
+        self._music = {"open": params.get("open") is True, "playing": params.get("playing") is True,
+                       **{k: str(params.get(k) or "")[:200] for k in ("title", "artist")}}
+        self._music_at = time.monotonic()
+        if self._music["playing"] and self._music["title"] \
+                and not self.router.settings.get(tasks.SPOTIFY_USED, False):
+            self.router.settings.set(tasks.SPOTIFY_USED, True)
+        await send({"type": "ok"})
+
+    async def _m_music(self, params, send, reader) -> None:
+        """What plays in the laptop's Music tab (for the phone)."""
+        fresh = time.monotonic() - self._music_at < MUSIC_FRESH_S
+        state = self._music if fresh else {"open": False, "playing": False, "title": "", "artist": ""}
+        await send({"type": "music", **state})
+
+    async def _m_music_play(self, params, send, reader) -> None:
+        """Find a song on Spotify and play it in the Music tab."""
+        query = " ".join(str(params.get("query") or "").split())[:120]
+        if self.router.privacy:
+            await send({"type": "error", "message": "Local-only mode is on, so Spotify is off."})
+        elif not query:
+            await send({"type": "error", "message": "Which song or artist?"})
+        elif self._music_busy:
+            await send({"type": "error", "message": "Still starting the last song."})
+        else:
+            self._music_busy = True
+            try:
+                said = await asyncio.to_thread(self.tasks.play, query)
+            except tasks.TaskError as e:
+                await send({"type": "error", "message": f"{e}."})
+            else:
+                await send({"type": "music_play", "message": said + "."})
+            finally:
+                self._music_busy = False
 
     async def _m_deck_state(self, params, send, reader) -> None:
         await send(await self.deck.state())

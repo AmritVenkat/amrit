@@ -49,8 +49,13 @@ class Laptop:
     def warm(self):
         pass
 
+    inside = False                         # is there a Music tab?
+
     def has_link(self, scheme):
         return self.spotify
+
+    def has_player(self):
+        return self.inside
 
     def selected(self):
         return self.picked

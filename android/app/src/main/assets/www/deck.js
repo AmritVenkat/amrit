@@ -93,7 +93,49 @@ function show() {
   const ok = has("deck");
   $("deckoff").hidden = ok;
   $("modes").hidden = $("deckgrid").hidden = !ok;
+  $("musiccard").hidden = !has("music");
+  for (const b of [...$("deckgrid").children].slice(0, 3)) b.hidden = has("music");   // on the card instead
+  pollMusic();
   paintScreen();
+}
+
+// ---- music: Spotify in the laptop's Music tab ---------------------------------------------
+
+let musicTimer = 0, starting = false;
+function paintMusic(m) {
+  $("musicstate").textContent = m.playing ? "Playing" : m.open ? "Paused" : "Off";
+  $("musicstate").className = "chip" + (m.playing ? " working" : "");
+  $("musicsong").textContent = m.open && m.title ? `${m.title} · ${m.artist}` : "Nothing is playing.";
+  $("musicsong").className = m.open && m.title ? "" : "muted";
+}
+/** Every 4 s, only while the Deck is what the phone shows. */
+async function pollMusic() {
+  clearTimeout(musicTimer);
+  if ($("deck").hidden || document.hidden || !has("music")) return;
+  if (up() && !mode) {
+    try { paintMusic(await ask("music", {}, 10000)); } catch { /* the banner says why */ }
+  }
+  clearTimeout(musicTimer);
+  musicTimer = setTimeout(pollMusic, 4000);
+}
+async function playSong(e) {
+  e.preventDefault();
+  const query = $("musicq").value.trim();
+  if (!query || starting) return;
+  starting = true;
+  N.vibrate(15);
+  $("musicq").blur();
+  $("musicgo").disabled = true;
+  $("musicmsg").textContent = `Finding ${query} on Spotify…`;
+  try {
+    $("musicmsg").textContent = (await ask("music_play", { query }, 100000)).message;
+    $("musicq").value = "";
+  } catch (err) {
+    $("musicmsg").textContent = err.message;
+  }
+  starting = false;
+  gate();
+  pollMusic();
 }
 
 // ---- modes -----------------------------------------------------------------------------
@@ -612,6 +654,9 @@ $("modes").append(
   key("side", "Side display", () => enterMode("side")),   // only shows things: works offline
   needs(key("screen", "Screen", () => enterMode("screenview"))),
 );
+$("musickeys").append(...ACTIONS.slice(0, 3).map(([action, label]) => needs(key(action, label, () => act(action)))));
+$("musicform").addEventListener("submit", playSong);
+document.addEventListener("visibilitychange", pollMusic);
 $("deckgrid").append(...ACTIONS.map(([action, label]) => needs(key(action, label, () => act(action)))), holdKey());
 for (const id of ["slideprev", "slidenext", "slidestart", "slideend"]) needs($(id));
 gate();

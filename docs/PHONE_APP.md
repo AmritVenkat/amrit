@@ -97,6 +97,15 @@ Every action is logged (trigger `app`, action name only). Rate limit: 20 actions
 `lock`, `screen_off` and the key actions are done before the reply. `sleep` replies first and
 sleeps about 1 s later. A successful reply means the key was sent, not that an app reacted.
 
+### `music` `{}` -> `{"type": "music", "open": bool, "playing": bool, "title": str, "artist": str}`
+What the laptop window's Music tab (Spotify) plays; `title` stays while paused. All off/empty when
+the tab is closed. Asked every 4 s while the Deck is showing; logged at most once a minute, without
+the song. The keys are the `deck` media actions, which Windows gives to whatever plays.
+
+### `music_play` `{"query": str}` -> `{"type": "music_play", "message": str}` or `{"type":"error"}`
+Finds the song or artist on Spotify (max 120 characters) and plays it in the Music tab; takes up to
+about 70 s. One at a time. Refused in local-only mode. App 1.9.0.
+
 ### `deck_state` `{}` -> one message
 `{"type": "deck_state", "time": "15:42", "date": "Wed 24 Dec", "cpu": 23, "ram": {"used_gb": 9.1,
 "total_gb": 15.6, "pct": 58}, "battery": {"pct": 74, "charging": true} | null,

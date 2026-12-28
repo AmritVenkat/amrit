@@ -445,6 +445,16 @@ Details: [docs/WAKE_WORD.md](docs/WAKE_WORD.md).
 The old Qt robot (`akshaya start --qt`) keeps its own hotkeys: **Ctrl+Alt+Space** to ask,
 **Ctrl+Alt+D** to dictate into any app (`ask_hotkey`, `dictate_hotkey`).
 
+## Music
+
+The **Music** tab is Spotify itself, inside Akshaya's window: search, playlists, everything. Sign in
+once on Spotify's page there (Akshaya never sees the password). The song goes on when you change
+tabs or close the window, and the top bar shows it with previous, play and next. **Turn off** stops
+it and frees its memory (about 200 MB while open).
+
+`play Believer on Spotify` uses that tab, from the laptop or the phone. On the phone, the **Deck** has
+a Music card: what plays, the keys, and a box to play a song or artist.
+
 ## Tasks across apps
 
 Say or type several steps in one sentence, on the laptop or from the phone:

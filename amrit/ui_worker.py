@@ -807,10 +807,50 @@ def matches(query: str, name: str) -> bool:
 PLAYER = re.compile(r"^(play|pause)\b.*(\(k\)|shortcut)", re.I)      # YouTube's own button
 
 
+PLAYER_TITLE = "Akshaya Music"         # desktop/src/music.rs
+
+
+def player_window() -> int:
+    """Spotify inside the Akshaya window: a child window with its own title. 0 when closed."""
+    found: list[int] = []
+
+    def child(hwnd, _):
+        if title_of(hwnd) == PLAYER_TITLE:
+            found.append(hwnd)
+        return not found
+
+    def top(hwnd, _):                      # also a hidden window: the song goes on there
+        if title_of(hwnd) and exe_of(hwnd) in OWN:
+            user32.EnumChildWindows(hwnd, _ENUM(child), 0)
+        return not found
+
+    user32.EnumWindows(_ENUM(top), 0)
+    return found[0] if found else 0
+
+
+def open_player(url: str) -> int:
+    """Show this Spotify page in Akshaya's Music tab. 0 when the app does not open it."""
+    from amrit import desktop_ctl
+
+    was = player_window()
+    if not desktop_ctl.launch(music=url):
+        return 0
+    if was:
+        time.sleep(1.2)                    # let it leave the page it was on
+    return wait_for(lambda: (h := player_window()) and user32.IsWindowVisible(h) and h, 25, 0.3) or 0
+
+
+def do_player(job) -> dict:
+    if not open_player(job["url"]):
+        open_front("path", job["url"], "spotify")
+    return {}
+
+
 def pause_music(ui: UIA) -> None:
     """Don't leave the last song running under the new one. Best effort: only the tab showing
     in each browser window can be reached."""
-    for hwnd, exe, title in windows():
+    own = player_window()
+    for hwnd, exe, title in windows() + ([(own, "spotify.exe", "")] if own else []):
         low = title.lower()
         music = exe == "spotify.exe" or (exe in BROWSERS and ("\u2022" in title or "spotify" in low))
         if music or (exe in BROWSERS and "youtube" in low):
@@ -854,7 +894,9 @@ def do_play(job) -> dict:
     if not job.get("rehearse"):
         pause_music(ui)
         pause_tab(ui, job.get("last", ""))
-    hwnd = open_front("path", job["uri"], "spotify")
+    hwnd = open_player(job["uri"]) if job.get("inside") else 0
+    if not hwnd:
+        hwnd = open_front("path", job["uri"], "spotify")
     if app or not hwnd:
         win = find_window(lambda exe, title: exe == "spotify.exe" if app
                           else "spotify" in title.lower(), 20)
@@ -1043,7 +1085,8 @@ def cloaked(hwnd) -> bool:
 
 JOBS = {"look": do_look, "selected": do_selected, "clip_file": do_clip_file,
         "read_clip": do_read_clip, "whatsapp": do_whatsapp,
-        "claude": do_claude, "play": do_play, "youtube": do_youtube, "open": do_open, "type": do_type, "click": do_click}
+        "claude": do_claude, "play": do_play, "player": do_player,
+        "youtube": do_youtube, "open": do_open, "type": do_type, "click": do_click}
 
 
 def main() -> None:

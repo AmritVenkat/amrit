@@ -33,10 +33,10 @@ REMOTE_ALLOWED = frozenset({
     "recipe_run", "job_list", "job_pause", "job_resume", "job_run", "timer", "morning", "watch",
     "log", "deck", "deck_state", "deck_screen", "deck_screen_set", "skill_list", "skill_add",
     "skill_update", "skill_delete", "skill_log", "skill_unlog", "skill_plan", "skill_milestone",
-    "skill_resource",
+    "skill_resource", "music", "music_play",
 })
 # polled every few seconds by the phone: one log line a minute, not one per call
-POLLED = frozenset({"deck_state", "deck_screen"})
+POLLED = frozenset({"deck_state", "deck_screen", "music"})
 MAX_DEVICES = 5
 MAX_BODY = 64 * 1024
 MAX_HEAD = 16 * 1024
@@ -227,6 +227,8 @@ def remote_params(method: str, p: dict) -> dict:
         if p.get("run") is not None:
             out["run"] = number("run", 0, 0, 2**62)
         return {**out, "limit": number("limit", 200, 1, 500)}
+    if method == "music_play":
+        return {"query": str(p.get("query") or "")[:120]}
     if method == "deck":
         return {"action": str(p.get("action", "")), "confirm": p.get("confirm") is True}
     if method == "deck_screen":

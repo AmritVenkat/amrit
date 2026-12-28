@@ -85,6 +85,7 @@ function relDay(iso) {
 // ---- tabs ------------------------------------------------------------------------------
 const loaded = {};
 function showTab(name) {
+  if (name === "music" && bridge && !bridge.musicPlace) name = "core";
   for (const t of $$(".tab")) t.setAttribute("aria-selected", t.dataset.tab === name ? "true" : "false");
   for (const v of $$(".view")) v.classList.toggle("on", v.id === "view-" + name);
   localStorage.setItem("tab", name);
@@ -94,6 +95,7 @@ function showTab(name) {
   if (name === "profile") loadProfile();
   if (name === "vault") loadVault();
   if (name === "skills") loadSkills();
+  Music.tab(name === "music");
   if (name === "core") { Core.kick(); CoreHud.start(); }
   if (name === "chat") setTimeout(() => $("#input").focus(), 0);
 }
@@ -744,6 +746,7 @@ function wire() {
   wireProfile();
   wireVault();
   wireSkills();
+  Music.wire();
   $("#privacy").addEventListener("change", (e) => call("privacy", { on: e.target.checked }, () => {
     if ($("#view-access").classList.contains("on")) loadAccess();
   }));

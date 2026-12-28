@@ -61,6 +61,16 @@
         <h2>Control deck</h2>
         <p id="deckoff" class="warn" hidden>Update Akshaya on the laptop to use the deck.</p>
         <p class="offhint warn" hidden></p>
+        <article id="musiccard" class="tile" hidden>
+          <header class="row"><h3>Music</h3><span id="musicstate" class="chip">Off</span></header>
+          <div id="musicsong" class="muted">Nothing is playing.</div>
+          <div id="musickeys" class="row"></div>
+          <form id="musicform" class="row">
+            <input id="musicq" maxlength="120" autocomplete="off" enterkeyhint="search" placeholder="Song or artist" aria-label="Song or artist to play on the laptop">
+            <button id="musicgo" class="primary needs" type="submit">Play</button>
+          </form>
+          <p id="musicmsg" class="muted small-text" role="status"></p>
+        </article>
         <div id="modes"></div>
         <div id="screenrow" class="tile row" hidden>
           <span>Screen view</span>

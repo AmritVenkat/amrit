@@ -61,6 +61,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tiny-skia",
  "tokio",
+ "webview2-com",
  "windows",
 ]
 

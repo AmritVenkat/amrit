@@ -2,6 +2,7 @@
 //! transparent always-on-top window). The Akshaya window runs the same page as the Qt app and is
 //! destroyed when closed, so it uses no RAM until opened again.
 //! `--hidden` starts in the tray only, `--panel` also opens the window. A second launch opens it.
+//! `--music[=<open.spotify.com page>]` opens the window on its Music tab (music.rs).
 //! `--intro` plays the full-screen opening (splash.html), also when the app is already running.
 //! Opening the window plays it too, unless config.toml has `startup_intro = false`.
 //! The page reaches the daemon only through `request`, which checks ALLOWED (same list as
@@ -9,6 +10,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod daemon;
+mod music;
 mod robot;
 
 use serde_json::{json, Value};
@@ -22,7 +24,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::webview::PageLoadEvent;
 use tauri::{
     AppHandle, Emitter, EventTarget, Manager, RunEvent, State, Theme, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
+    WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -45,7 +47,7 @@ const RUNNABLE: &[&str] = &[
 ];
 const BACKLOG_MAX: usize = 300;
 /// Tabs the robot menu may open in the Akshaya window.
-const TABS: &[&str] = &["core", "chat", "inbox", "today", "skills", "profile", "vault", "activity", "access"];
+const TABS: &[&str] = &["core", "chat", "music", "inbox", "today", "skills", "profile", "vault", "activity", "access"];
 /// The robot box in logical pixels (same as the Qt robot).
 const ROBOT: f64 = 140.0;
 /// WebView2 flags, the same for every window (they share one browser process): Tauri's own.
@@ -242,6 +244,7 @@ fn show_tab_js(tab: &str) -> String {
 
 fn open_panel_tab(app: &AppHandle, tab: Option<&'static str>) -> tauri::Result<()> {
     if let Some(w) = app.get_webview_window("panel") {
+        let _ = w.show(); // hidden while a song went on
         let _ = w.unminimize();
         if let Some(t) = tab {
             let _ = w.eval(show_tab_js(t));
@@ -252,7 +255,7 @@ fn open_panel_tab(app: &AppHandle, tab: Option<&'static str>) -> tauri::Result<(
         let _ = open_splash(app); // tears open onto the window; the window opens even if it can't
     }
     let opener = app.clone();
-    WebviewWindowBuilder::new(app, "panel", WebviewUrl::App("panel.html".into()))
+    let panel = WebviewWindowBuilder::new(app, "panel", WebviewUrl::App("panel.html".into()))
         .on_page_load(move |w, p| {
             if let (Some(t), PageLoadEvent::Finished) = (tab, p.event()) {
                 let _ = w.eval(show_tab_js(t));
@@ -273,6 +276,17 @@ fn open_panel_tab(app: &AppHandle, tab: Option<&'static str>) -> tauri::Result<(
             local
         })
         .build()?;
+    let (app, w) = (app.clone(), panel.clone());
+    panel.on_window_event(move |e| {
+        if let WindowEvent::CloseRequested { api, .. } = e {
+            if music::keep_open(&app) {
+                api.prevent_close(); // the song goes on; music.rs frees the window afterwards
+                let _ = w.hide();
+            } else {
+                music::music_close(app.clone());
+            }
+        }
+    });
     Ok(())
 }
 
@@ -476,6 +490,12 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+const COMMANDS: fn(tauri::ipc::Invoke) -> bool = tauri::generate_handler![
+    request, backlog, open_url, google_login, sys_stats, setup_state, vault_add, open_vault,
+    open_tab, start_daemon, quick_note, splash_ready, splash_done, music::music_place,
+    music::music_hide, music::music_close, music::music_key
+];
+
 fn main() {
     let mut app = tauri::Builder::default();
     // a debug build with AMRIT_ROBOT_DEMO set may run beside the real app
@@ -487,7 +507,9 @@ fn main() {
             if has("--intro") {
                 let _ = open_splash(app);
             }
-            if !(has("--intro") && has("--hidden")) {
+            if music::ask(&args) {
+                let _ = open_panel_tab(app, Some("music"));
+            } else if !(has("--intro") && has("--hidden")) {
                 let _ = open_panel(app);
             }
         }));
@@ -495,14 +517,18 @@ fn main() {
     app.plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Events::default())
-        .invoke_handler(tauri::generate_handler![
-            request, backlog, open_url, google_login, sys_stats, setup_state, vault_add, open_vault,
-            open_tab, start_daemon, quick_note, splash_ready, splash_done
-        ])
+        .invoke_handler(|invoke: tauri::ipc::Invoke| {
+            if music::is_player(invoke.message.webview_ref().label()) {
+                invoke.resolver.reject("not allowed"); // web pages never reach Akshaya
+                return true;
+            }
+            COMMANDS(invoke)
+        })
         .setup(|app| {
             let h = app.handle().clone();
             tauri::async_runtime::spawn(watch_loop(h.clone()));
             tauri::async_runtime::spawn(state_loop(h.clone()));
+            tauri::async_runtime::spawn(music::music_loop(h.clone()));
             tray(&h)?;
             let args: Vec<String> = std::env::args().collect();
             if !args.iter().any(|a| a == "--hidden") {
@@ -514,7 +540,9 @@ fn main() {
             if args.iter().any(|a| a == "--intro") {
                 let _ = open_splash(&h); // the app must start even if the opening can't
             }
-            if args.iter().any(|a| a == "--panel") {
+            if music::ask(&args) {
+                open_panel_tab(&h, Some("music"))?;
+            } else if args.iter().any(|a| a == "--panel") {
                 open_panel(&h)?;
             }
             Ok(())

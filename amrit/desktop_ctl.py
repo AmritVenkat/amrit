@@ -26,9 +26,11 @@ def find_exe() -> Path | None:
     return None
 
 
-def launch(hidden: bool = False, panel: bool = False, intro: bool = False) -> Path | None:
+def launch(hidden: bool = False, panel: bool = False, intro: bool = False,
+           music: str = "") -> Path | None:
     """`panel` opens the window too (a second launch always does). `intro` plays the full-screen
-    opening, in the running app if there is one."""
+    opening, in the running app if there is one. `music` is a page of open.spotify.com for the
+    window's Music tab."""
     exe = find_exe()
     if not exe:
         return None
@@ -37,7 +39,8 @@ def launch(hidden: bool = False, panel: bool = False, intro: bool = False) -> Pa
     if os.name == "nt":
         kw["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW
     subprocess.Popen([str(exe)] + (["--hidden"] if hidden else []) + (["--panel"] if panel else [])
-                     + (["--intro"] if intro else []), **kw)
+                     + (["--intro"] if intro else [])
+                     + ([f"--music={music}"] if music else []), **kw)
     return exe
 
 

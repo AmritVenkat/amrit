@@ -9,14 +9,15 @@
     const fns = [];
     return { connect: (f) => fns.push(f), fire: (...a) => fns.forEach((f) => f(...a)) };
   };
-  const reply = sig(), event = sig(), state = sig();
+  const reply = sig(), event = sig(), state = sig(), music = sig();
   const ready = Promise.all([
     win.listen("amrit://reply", (e) => reply.fire(e.payload.rid, JSON.stringify(e.payload.msg))),
     win.listen("amrit://event", (e) => event.fire(JSON.stringify(e.payload))),
     win.listen("amrit://state", (e) => state.fire(JSON.stringify(e.payload))),
+    win.listen("amrit://music", (e) => music.fire(e.payload)),
   ]);
   const bridge = {
-    reply, event, state,
+    reply, event, state, music,
     request: (id, method, params) => inv("request", { rid: String(id), method, params }),
     backlog: (cb) => inv("backlog").then((v) => cb(JSON.stringify(v))),
     openUrl: (url) => inv("open_url", { url }),
@@ -24,6 +25,10 @@
     sysStats: (cb) => inv("sys_stats").then(cb),
     setupState: (cb) => inv("setup_state").then(cb),
     vaultAdd: (id, category) => inv("vault_add", { rid: String(id), category: category || "" }),
+    musicPlace: (r) => inv("music_place", { x: r.left, y: r.top, w: r.width, h: r.height }),
+    musicHide: () => inv("music_hide"),
+    musicClose: () => inv("music_close"),
+    musicKey: (action) => inv("music_key", { action }),
     openVault: (id, itemId) => inv("open_vault", { rid: String(id), itemId: String(itemId ?? id) }),
   };
   window.qt = { webChannelTransport: {} };

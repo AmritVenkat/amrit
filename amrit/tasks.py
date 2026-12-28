@@ -32,7 +32,7 @@ import time
 from pathlib import Path
 from urllib.parse import quote, quote_plus
 
-from amrit import chats, contacts, screen
+from amrit import chats, contacts, desktop_ctl, screen
 from amrit.connectors import google as gg
 from amrit.redact import redact_obj
 from amrit.safety import expand, is_denied_file, is_denied_name, walk
@@ -49,6 +49,7 @@ CREATE_NO_WINDOW = 0x08000000
 
 STEPS = ("open_app", "open_folder", "open_file", "open_site", "copy_file", "send", "play",
          "ask_claude", "type", "click")
+SPOTIFY_USED = "spotify_used"        # setting: a song has played in the Music tab, so it is signed in
 OUTBOUND = {"send", "play", "ask_claude", "open_site"}      # not in local-only mode
 
 SITES = {
@@ -490,6 +491,10 @@ class Machine:
         except OSError:
             return False
 
+    def has_player(self) -> bool:
+        """Can Spotify play inside Akshaya's own window (the desktop app's Music tab)?"""
+        return desktop_ctl.find_exe() is not None
+
     def selected(self) -> list[str]:
         return self.ui("selected", 20)["paths"]
 
@@ -724,7 +729,10 @@ def perform(step: dict, m: Machine) -> str:
             m.open(str(path), path.stem)
             return f"Opened {path.name}"
         if do == "open_site":
-            m.open(step["url"], step["site"])
+            if step["url"].startswith("https://open.spotify.com") and m.has_player():
+                m.ui("player", 45, url=step["url"])
+            else:
+                m.open(step["url"], step["site"])
             return f"Opened {step['site']}" + (f" and searched {step['search']}"
                                                if step.get("search") else "")
         if do == "copy_file":
@@ -775,13 +783,15 @@ def _play(step: dict, m: Machine) -> str:
                    **({"last": step["last"]} if step.get("last") else {}))
         return f"Playing {video[1]} on YouTube" if got["playing"] else \
             f"Opened {video[1]} on YouTube, but I could not confirm it started. Press play if it is quiet"
-    app = m.has_link("spotify")
+    inside = m.has_player()                # Akshaya's own Music tab, not one more browser tab
+    app = not inside and m.has_link("spotify")
     if q:
         uri = "spotify:search:" + quote(q) if app else \
             f"https://open.spotify.com/search/{quote(q, safe='')}/tracks"
     else:
         uri = "spotify:collection:tracks" if app else "https://open.spotify.com/collection/tracks"
-    got = m.ui("play", 70, uri=uri, query=q, **({"last": step["last"]} if step.get("last") else {}))
+    got = m.ui("play", 70, uri=uri, query=q, **({"inside": True} if inside else {}),
+               **({"last": step["last"]} if step.get("last") else {}))
     if got["playing"]:
         return f"Playing {got['playing']} on Spotify"
     if q and got.get("why") == "missing":
@@ -843,6 +853,11 @@ class Tasks:
         self._last: dict[str, dict] = {}       # trigger -> the last request, for corrections
         self._music: dict = {}                 # what YouTube played last, for "another song"
         self._player = ""                      # where music last played, for "play X" alone
+
+    def play(self, query: str) -> str:
+        """The phone's song search: always Spotify. Blocking; raises TaskError."""
+        self._player = "spotify"
+        return perform({"do": "play", "query": query, "on": "spotify"}, self.m)
 
     # ---- plain messages go without a card ---------------------------------------
 
@@ -1144,7 +1159,8 @@ class Tasks:
 
             raise Ask("Which song or artist should I play?", name)
         if not s["on"]:
-            s["on"] = self._player or ("spotify" if self.m.has_link("spotify") else "youtube")
+            s["on"] = self._player or ("spotify" if self.d.router.settings.get(SPOTIFY_USED, False)
+                                       or self.m.has_link("spotify") else "youtube")
         if s["on"] == "youtube" and not s["query"]:
             s["query"] = "popular songs mix"
         self._player = s["on"]
@@ -1199,6 +1215,8 @@ class Tasks:
         apps = self.m.apps()
         by = {" ".join(_tokens(n)): (n, i) for n, i in reversed(apps)}
         hit = by.get(want)
+        if want == "spotify" and self.m.has_player():
+            hit = None                         # it lives in Akshaya's Music tab
         if not hit and want in SITES:
             s.update(do="open_site", site=want, search="")
             return self._site(s)
