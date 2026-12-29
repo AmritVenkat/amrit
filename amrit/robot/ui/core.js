@@ -1,6 +1,6 @@
 "use strict";
-// Core view: Akshaya's reactor (a sphere of ~1600 sparks around a bright core, hung in a
-// spider's web) plus the HUD cards around it. The sphere shows what Akshaya is doing:
+// Core view: Touge's reactor (a sphere of ~1600 sparks around a bright core, hung in a
+// spider's web) plus the HUD cards around it. The sphere shows what Touge is doing:
 //   standby  slow turn, soft breathing          thinking  sparks pull in, silk strands quiver
 //   working  fast spin, an electric belt         speaking  the shell ripples with the words
 //   needs you  gold                               offline   grey, dim, almost still

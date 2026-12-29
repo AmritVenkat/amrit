@@ -1,4 +1,4 @@
-# Akshaya roadmap (replanned 2026-12-23)
+# Touge roadmap (replanned 2026-12-23)
 
 Goal: a light, free personal assistant for students that lives on the laptop, reacts on screen,
 and reaches the phone when you are away. Ideas borrowed (designs only, no code copied) from
@@ -7,20 +7,20 @@ reusable skills, own scheduler), agent-notify (coding-agent hooks to phone), and
 GitHub Actions + ntfy watchers (24/7 alerts with the laptop off).
 
 ## Done
-- M0-M2: Tauri app, tray, single instance, `akshaya start|stop`.
+- M0-M2: Tauri app, tray, single instance, `touge start|stop`.
 - M3: native Rust robot (6 MB, 4% CPU; Qt was 63 MB).
 
 ## Now
 - **M4 web shot**: when a task finishes the robot shoots a web line across the screen
   (click-through layer sized to the shot only).
-- **Coding-agent bridge**: Claude Code hooks (`akshaya hook`) reach Akshaya. The robot shoots a web
+- **Coding-agent bridge**: Claude Code hooks (`touge hook`) reach Touge. The robot shoots a web
   when Claude Code finishes and raises its shield when it needs your OK; your phone gets an ntfy
-  ping only when you are away from the PC. `akshaya hook setup` prints the settings snippet.
+  ping only when you are away from the PC. `touge hook setup` prints the settings snippet.
 
 ## Next (in order)
-1. **Done: Phone chat (Telegram bot)**: talk to Akshaya from your phone, get Yes/No approval buttons there.
+1. **Done: Phone chat (Telegram bot)**: talk to Touge from your phone, get Yes/No approval buttons there.
    Free Bot API, token in the keyring, off in local-only mode, only your chat id is answered.
-2. **Done: Skills that learn (Hermes-style)**: after a multi-step job Akshaya offers to save it as a named
+2. **Done: Skills that learn (Hermes-style)**: after a multi-step job Touge offers to save it as a named
    recipe ("weekly LeetCode report"), runnable again from the CLI or the phone
    chat (ring menu and schedule: later). Saving a recipe is an Approvals card.
 3. **Done: Recurring jobs**: "every weekday 8am do X" on the existing daemon scheduler, listed and

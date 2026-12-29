@@ -1,4 +1,4 @@
-//! The assistant animation: what appears low in the middle of the screen while Akshaya listens,
+//! The assistant animation: what appears low in the middle of the screen while Touge listens,
 //! thinks and speaks. In its middle there is no fixed thing but light: about a thousand sparks,
 //! in her red and black, that fly together when she is called and take a new form for each state.
 //! Only drawing and motion live here; `mod.rs` owns the window.
@@ -391,7 +391,7 @@ impl Orb {
         let label = self.title.unwrap_or(match self.mode {
             Mode::Listening => "LISTENING",
             Mode::Thinking => "THINKING",
-            Mode::Speaking => "AKSHAYA",
+            Mode::Speaking => "TOUGE",
         });
         let lines = self.lines(c);
         let wide = lines.iter().map(|l| c.measure(l, 15.0, Font::Ui, 0.0)).fold(c.measure(label, 11.0, Font::Semi, 3.0), f32::max);
@@ -530,7 +530,7 @@ mod tests {
         let n = (total * fps as f32) as usize;
         for i in 0..n {
             let t = i as f32 / fps as f32;
-            let said = ["Akshaya", "Akshaya, what's on", "Akshaya, what's on my calendar", "Akshaya, what's on my calendar today?"];
+            let said = ["Touge", "Touge, what's on", "Touge, what's on my calendar", "Touge, what's on my calendar today?"];
             if t < 3.2 {
                 o.set(Mode::Listening);
                 if t > 0.7 {

@@ -744,7 +744,7 @@ def is_app(name: str, exe: str, title: str) -> bool:
 
 
 def open_front(kind: str, target: str, name: str = "") -> int:
-    """Open it and bring its window to the front, over Akshaya's own. Returns the window
+    """Open it and bring its window to the front, over Touge's own. Returns the window
     (0 when none was found). Windows starts things a background service opens behind the
     window in use, so this has to be done by hand."""
     before = {h: t for h, _, t in windows()}
@@ -807,11 +807,11 @@ def matches(query: str, name: str) -> bool:
 PLAYER = re.compile(r"^(play|pause)\b.*(\(k\)|shortcut)", re.I)      # YouTube's own button
 
 
-PLAYER_TITLE = "Akshaya Music"         # desktop/src/music.rs
+PLAYER_TITLE = "Touge Music"         # desktop/src/music.rs
 
 
 def player_window() -> int:
-    """Spotify inside the Akshaya window: a child window with its own title. 0 when closed."""
+    """Spotify inside the Touge window: a child window with its own title. 0 when closed."""
     found: list[int] = []
 
     def child(hwnd, _):
@@ -829,7 +829,7 @@ def player_window() -> int:
 
 
 def open_player(url: str) -> int:
-    """Show this Spotify page in Akshaya's Music tab. 0 when the app does not open it."""
+    """Show this Spotify page in Touge's Music tab. 0 when the app does not open it."""
     from amrit import desktop_ctl
 
     was = player_window()
@@ -864,7 +864,7 @@ def pause_music(ui: UIA) -> None:
 
 
 def pause_tab(ui: UIA, title: str) -> int:
-    """Pause the video Akshaya itself started earlier, when its tab is behind others. Other
+    """Pause the video Touge itself started earlier, when its tab is behind others. Other
     playing tabs are the user's own and stay as they are."""
     want, n = norm(title)[:60], 0
     for hwnd, exe, _ in windows() if want else ():
@@ -1057,7 +1057,7 @@ def seen_text(hwnd) -> tuple[list, int, int]:
 
 
 def do_look(job) -> dict:
-    """The text of the window in use, not counting Akshaya's own."""
+    """The text of the window in use, not counting Touge's own."""
     from amrit import ocr
 
     check_unlocked()

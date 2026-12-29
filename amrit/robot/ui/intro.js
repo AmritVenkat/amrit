@@ -1,7 +1,7 @@
 "use strict";
 // The opening, played once each time the window is created (about 3 s, click or any key
 // skips it): a spider drops on its silk thread and bounces, its eyes light up, it shoots
-// web strands to the edges of the window, a web spins out round it, AKSHAYA drops in on
+// web strands to the edges of the window, a web spins out round it, TOUGE drops in on
 // threads, "Web's ready." Then the reactor grows from the centre. Off when Windows
 // animations are off.
 

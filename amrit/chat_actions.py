@@ -1,7 +1,7 @@
-"""Actions on Akshaya itself, asked for in chat: "turn on focus mode", "pause job 2", "approve
+"""Actions on Touge itself, asked for in chat: "turn on focus mode", "pause job 2", "approve
 card 30", "next track".
 
-Only Akshaya's own controls are here, so nothing needs a card: answering a card is the user's
+Only Touge's own controls are here, so nothing needs a card: answering a card is the user's
 own Yes, and it goes through the daemon's normal decide path. A rule check picks out
 action-like messages, one quick-model call turns such a message into one action from a fixed
 list, and plain code checks it against what the user really typed before anything runs.
@@ -39,11 +39,11 @@ to do ONE of these actions now. Return ONLY JSON: {{"action": str, "args": {{...
 - "skill_add": {{"name": str}} (add a skill the user wants to learn)
 - "skill_log": {{"skill": str}} (the user says they spent time learning a skill)
 - "skill_status": {{"skill": str}} (start, pause, resume or finish a skill)
-- "wake_listen": {{"on": bool}} (listening for its name "Akshaya", hands-free / wake word)
+- "wake_listen": {{"on": bool}} (listening for its name "Touge", hands-free / wake word)
 - "none": {{}} for questions, explanations, reminders, tasks, calendar and everything else
 Saved recipes: {recipes}"""
 
-_POLITE = r"^\W*(?:(?:hey|hi|ok(?:ay)?|akshaya|askhaya|amrit|please|pls|now|can you|could you|will you)\W+)*"
+_POLITE = r"^\W*(?:(?:hey|hi|ok(?:ay)?|touge|akshaya|askhaya|amrit|please|pls|now|can you|could you|will you)\W+)*"
 ACTION_LIKE = re.compile(
     r"\b(turn|switch)\b.{0,40}\b(on|off|up|down)\b"
     r"|\b(start|stop|end|cancel|set|enable|disable|begin)\b.{0,40}\b(focus|timer|pomodoro|local)"
@@ -282,7 +282,7 @@ def _number(query: str, text: str, noun: str) -> int | None:
 # ---- doing it --------------------------------------------------------------
 
 def _res(ok: bool, text: str, **more) -> dict:
-    """`text` is Akshaya's own words. `data` holds names that may come from the web or mail."""
+    """`text` is Touge's own words. `data` holds names that may come from the web or mail."""
     return {"ok": ok, "text": text, **more}
 
 
@@ -307,7 +307,7 @@ async def execute(daemon, action: str, args: dict, by: str) -> dict:
     if by == "voice" and action == "card_answer":
         # a misheard number could approve the wrong card (and a Yes can create real events)
         return _res(False, "I won't answer cards from voice, in case I misheard. Say Yes or No "
-                           "in the Inbox tab, with akshaya inbox, or on your phone.")
+                           "in the Inbox tab, with touge inbox, or on your phone.")
     if action.startswith("skill_"):
         return _skill(daemon, action, args, by)
     if action == "timer_start":
@@ -338,8 +338,8 @@ async def execute(daemon, action: str, args: dict, by: str) -> dict:
             await daemon.wake.set(args["on"], by=by)
         except (WakeError, ValueError, OSError) as e:
             return _res(False, str(e))
-        return _res(True, 'Listening for "Akshaya" now.' if args["on"]
-                    else 'Stopped listening for "Akshaya". The microphone is off.')
+        return _res(True, 'Listening for "Touge" now.' if args["on"]
+                    else 'Stopped listening for "Touge". The microphone is off.')
     if action == "recipe_run":
         rec = _find_recipe(args["name"])
         if rec is None:

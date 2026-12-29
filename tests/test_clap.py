@@ -1,4 +1,4 @@
-"""Two claps wake Akshaya. The claps are made up: short bursts of noise."""
+"""Two claps wake Touge. The claps are made up: short bursts of noise."""
 
 import numpy as np
 import pytest

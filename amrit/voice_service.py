@@ -72,7 +72,7 @@ def load_whisper(model: str, allow_download: bool):
     except Exception:
         if not allow_download:
             raise VoiceError("The speech model isn't downloaded yet. Turn local-only mode off "
-                             "once (akshaya privacy off) and try again.")
+                             "once (touge privacy off) and try again.")
     return WhisperModel(model, **kw)
 
 
@@ -112,7 +112,7 @@ def say_now(text: str, rate: int, voice_name: str) -> None:
     import comtypes
 
     comtypes.CoInitialize()
-    _sapi(rate, voice_name).Speak(text, _NOT_XML)
+    _sapi(rate, voice_name).Speak(as_said(text), _NOT_XML)
 
 
 class SapiSpeaker:
@@ -175,7 +175,7 @@ class SapiSpeaker:
             if text is None:
                 return
             try:
-                voice.Speak(text, _ASYNC | _PURGE | _NOT_XML)
+                voice.Speak(as_said(text), _ASYNC | _PURGE | _NOT_XML)
             except Exception as e:
                 self.speaking = False
                 self._on_error(e)
@@ -209,6 +209,11 @@ _URL = re.compile(r"<?\bhttps?://[^\s>)\]]+>?")
 _LINE_START = re.compile(r"^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+•][ \t]+(?:\[[ xX]\][ \t]+)?)", re.M)
 _RULE = re.compile(r"^[ \t]*([-*_=])(?:[ \t]*\1){2,}[ \t]*$", re.M)
 _EMPHASIS = re.compile(r"\*+|~~|`|(?<!\w)_+|_+(?!\w)")
+
+
+def as_said(text: str) -> str:
+    """An English voice reads "Touge" as "tooj": spell her name the way it sounds."""
+    return re.sub(r"\btouge\b", "Toh-geh", text, flags=re.I)
 
 
 def speakable(text: str, limit: int = MAX_SPOKEN) -> str:

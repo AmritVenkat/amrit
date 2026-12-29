@@ -16,7 +16,7 @@ How it is locked
     is emptied on every lock and every start. Programs and scripts are never opened.
   * Removing a file moves its encrypted blob to vault/.trash (still encrypted).
 
-Akshaya never reads vault contents for itself and never sends them anywhere: the file
+Touge never reads vault contents for itself and never sends them anywhere: the file
 indexer skips ~/.amrit, and no model tool can reach the vault.
 """
 

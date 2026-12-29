@@ -30,7 +30,7 @@ Emit = Callable[..., Awaitable[None]]
 
 LOCAL_OFF = ("The local model is off, and this needs it: your mail, files and private chats "
              "never go to a cloud model. Turn it on in Access → Local model, or run: "
-             "akshaya local on")
+             "touge local on")
 
 
 # set by the agent while it handles anything about WhatsApp messages: every model call made
@@ -38,7 +38,7 @@ LOCAL_OFF = ("The local model is off, and this needs it: your mail, files and pr
 LOCAL_ONLY: ContextVar[bool] = ContextVar("local_only", default=False)
 NO_LOCAL = ("The local model isn't available. Anything about WhatsApp messages stays on this "
             "laptop, so I didn't ask a cloud model, and nothing was sent. Start the Ollama app "
-            "(or run: akshaya local on), then ask me again.")
+            "(or run: touge local on), then ask me again.")
 
 
 class LocalOff(ModelError):
@@ -206,7 +206,7 @@ class Router:
                         raise ModelError(str(e)) from e
                     self.keys.disable(provider, key.label, f"auth failed ({e.status})")
                     await emit("error", f"{provider} key '{key.label}' rejected ({e.status}); "
-                               f"disabled. Fix: akshaya keys add {provider} --label {key.label}",
+                               f"disabled. Fix: touge keys add {provider} --label {key.label}",
                                ok=False, provider=provider, key_label=key.label)
                     continue
                 except ProviderError as e:
@@ -220,10 +220,10 @@ class Router:
                 self._done(route, client.last_stats, key.label, info)
                 return
 
-        why = failures[-1] if failures else "Add a key (akshaya keys add groq)" + (
+        why = failures[-1] if failures else "Add a key (touge keys add groq)" + (
             " or start Ollama." if self.local_on else ".")
         if not self.local_on:
-            why += " The local model is off, so there was no fallback (akshaya local on)."
+            why += " The local model is off, so there was no fallback (touge local on)."
         raise ModelError("No model available. " + why)
 
     def _done(self, route: str, stats: CallStats, key_label: str, info: dict | None) -> None:

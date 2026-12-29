@@ -111,14 +111,14 @@ earlier words. If it is about something else, ignore the earlier request."""
 
 # ---- does it look like one? ---------------------------------------------------
 
-_POLITE = (r"(?:(?:hey|hi|ok(?:ay)?|akshaya|askhaya|amrit|please|pls|plz|now|just|can you|could you|"
+_POLITE = (r"(?:(?:hey|hi|ok(?:ay)?|touge|akshaya|askhaya|amrit|please|pls|plz|now|just|can you|could you|"
            r"will you|i want (?:you|u) to|i need (?:you|u) to)\W+)*")
 _START = r"(?:^\W*" + _POLITE + r"|(?:,|;|\.|&|\band\b|\bthen\b)\s*(?:and |then |also )*" + _POLITE + ")"
 _CLAUDE = r"(?:claude|clade|cluade)(?: ?(?:ai|app|desktop))?"
 TASK_LIKE = re.compile(
     _START + r"(?:"
     r"(?:open|launch)(?: up)?\s+(?!issues?\b|prs?\b|pull\b|hackathons?\b|tasks?\b|cards?\b|ended\b|"
-    r"source\b|the (?:inbox|today|skills?|vault|akshaya)\b|(?:my )?(?:inbox|vault)\b)\w"
+    r"source\b|the (?:inbox|today|skills?|vault|touge|akshaya)\b|(?:my )?(?:inbox|vault)\b)\w"
     r"|play\s+(?!pause\b|/|(?:the |my )?(?:(?:next|previous|last) )?(?:music|song|track|it|this|that|next|previous)\W*$)\w"
     r"|(?:copy|duplicate)\s+\w"
     r"|(?:send|share|forward|whatsapp|mail|e-?mail|message|text)\s+(?!me\b).{0,400}?"
@@ -155,7 +155,7 @@ _SERVICES = {"youtube": ("youtube", "yt"), "spotify": ("spotify",),
 _PLACES = ("explorer", "notepad", "chrome", "browser", "downloads", "desktop", "folder")
 _FIX = re.compile(r"\b(?:no|not|wrong|worng|instead|again|other|another|i (?:asked|said|meant|told|want)|"
                   r"you (?:opened|played|sent)|should(?:'ve| have)?|same)\b", re.I)
-# whatever else they say, these belong to other parts of Akshaya or mean "don't"
+# whatever else they say, these belong to other parts of Touge or mean "don't"
 _ELSEWHERE = re.compile(
     r"^\W*" + _POLITE + r"(?:remind me|draft|schedule|summari[sz]e)\b"
     r"|\b(?:to|in|into) (?:my |the )?(?:inbox|calendar|to-?do(?: list)?|google tasks|vault|telegram)\b"
@@ -459,7 +459,7 @@ class Machine:
                 raise TaskError("I could not read the list of installed apps") from e
         return self._apps
 
-    # each of these also brings what it opened to the front, over Akshaya's own window
+    # each of these also brings what it opened to the front, over Touge's own window
     def launch(self, app_id: str, name: str = "") -> None:
         self.ui("open", 30, kind="app", target=app_id, name=name)
 
@@ -492,7 +492,7 @@ class Machine:
             return False
 
     def has_player(self) -> bool:
-        """Can Spotify play inside Akshaya's own window (the desktop app's Music tab)?"""
+        """Can Spotify play inside Touge's own window (the desktop app's Music tab)?"""
         return desktop_ctl.find_exe() is not None
 
     def selected(self) -> list[str]:
@@ -783,7 +783,7 @@ def _play(step: dict, m: Machine) -> str:
                    **({"last": step["last"]} if step.get("last") else {}))
         return f"Playing {video[1]} on YouTube" if got["playing"] else \
             f"Opened {video[1]} on YouTube, but I could not confirm it started. Press play if it is quiet"
-    inside = m.has_player()                # Akshaya's own Music tab, not one more browser tab
+    inside = m.has_player()                # Touge's own Music tab, not one more browser tab
     app = not inside and m.has_link("spotify")
     if q:
         uri = "spotify:search:" + quote(q) if app else \
@@ -1216,7 +1216,7 @@ class Tasks:
         by = {" ".join(_tokens(n)): (n, i) for n, i in reversed(apps)}
         hit = by.get(want)
         if want == "spotify" and self.m.has_player():
-            hit = None                         # it lives in Akshaya's Music tab
+            hit = None                         # it lives in Touge's Music tab
         if not hit and want in SITES:
             s.update(do="open_site", site=want, search="")
             return self._site(s)

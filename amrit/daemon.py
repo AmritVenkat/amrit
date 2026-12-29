@@ -3,7 +3,7 @@ one memory, one log and one approval queue.
 
 Transport: TCP on 127.0.0.1 only, newline-delimited JSON. Every request must carry
 the random token the daemon writes to ~/.amrit/daemon.json at start, so other
-programs and websites can't drive Akshaya.
+programs and websites can't drive Touge.
 """
 
 from __future__ import annotations
@@ -268,7 +268,7 @@ class Daemon:
             who = r["email"] or r["label"]
             head = ("Google signed out" if expired else "Google signs out soon")
             msg = (f"🔑 {head}: {who} (Gmail '{r['label']}'). Sign in again so the hackathon "
-                   f"scout keeps reading it:\nakshaya google login --account {r['label']}")
+                   f"scout keeps reading it:\ntouge google login --account {r['label']}")
             self.log.emit("system", redact(msg.splitlines()[0]), trigger="schedule")
             sent = False
             if self.telegram and self.telegram.chat_id and not self.router.privacy:
@@ -346,7 +346,7 @@ class Daemon:
     async def _push_brief(self) -> None:
         b = await self.hub.brief(force=True)
         pending = self.approvals.pending_count()
-        text = brief_text(b) + (f"\n\n📋 {pending} cards waiting: akshaya inbox" if pending else "")
+        text = brief_text(b) + (f"\n\n📋 {pending} cards waiting: touge inbox" if pending else "")
         await self._notify(text, "☀️ Your morning brief")
 
     async def _cloud_sent_today(self) -> bool:
@@ -437,7 +437,7 @@ class Daemon:
                 self.log.emit("notify", f"phone: {len(res['cards'])} hackathon cards",
                               trigger=trigger, channel="ntfy")
             else:
-                await self._notify(f"{len(res['cards'])} new hackathon cards: akshaya inbox",
+                await self._notify(f"{len(res['cards'])} new hackathon cards: touge inbox",
                                    "📋 Hackathon scout", trigger)
         return res
 
@@ -480,7 +480,7 @@ class Daemon:
         return {"card": self.approvals.get(card_id), "status": status, "result": result}
 
     async def chat_action(self, action: str, args: dict, by: str) -> dict:
-        """One action on Akshaya itself, asked for in chat (see chat_actions)."""
+        """One action on Touge itself, asked for in chat (see chat_actions)."""
         return await chat_actions.execute(self, action, args, by)
 
     async def _phone_loop(self) -> None:
@@ -556,10 +556,10 @@ class Daemon:
         if action == "pair":
             why = None
             if self.telegram is None:
-                why = ("phone chat is off. Run: akshaya keys add telegram main, check [telegram] "
-                       "enabled = true, then akshaya daemon restart")
+                why = ("phone chat is off. Run: touge keys add telegram main, check [telegram] "
+                       "enabled = true, then touge daemon restart")
             elif self.router.privacy:
-                why = "local-only mode is on, so the bot is paused (akshaya privacy off)"
+                why = "local-only mode is on, so the bot is paused (touge privacy off)"
             if why:
                 await send({"type": "error", "message": why})
                 return
@@ -593,7 +593,7 @@ class Daemon:
     async def _m_app_revoke(self, params, send, reader) -> None:
         device_id = str(params.get("id", ""))[:12]
         if not self.remote.revoke(device_id):
-            await send({"type": "error", "message": f"no device {device_id!r} (akshaya phone devices)"})
+            await send({"type": "error", "message": f"no device {device_id!r} (touge phone devices)"})
             return
         await send({"type": "ok"})
 
@@ -796,7 +796,7 @@ class Daemon:
         await send({"type": "pong", "version": __version__})
 
     def about_state(self) -> str:
-        """Akshaya's own live state, in plain lines, for chat questions about Akshaya itself.
+        """Touge's own live state, in plain lines, for chat questions about Touge itself.
         Names and counts only: no secrets, no file contents."""
         from datetime import datetime
 
@@ -823,8 +823,8 @@ class Daemon:
             lines.append("Recurring jobs: none")
         paired = bool(self.telegram and self.telegram.chat_id)
         lines.append("Phone: Telegram chat " + ("paired" if paired else
-                     "bot running, not paired (akshaya phone pair)" if self.telegram else
-                     "not set up (akshaya keys add telegram main)")
+                     "bot running, not paired (touge phone pair)" if self.telegram else
+                     "not set up (touge keys add telegram main)")
                      + "; ntfy pushes " + ("on" if self.cfg.ntfy_topic else "off"))
         lines.append(self.remote.state_line())
         lines.append("Phone control deck: " + ("on" if self.cfg.remote_enabled else "off")
@@ -858,12 +858,12 @@ class Daemon:
                      f"{self.cfg.whisper_model} on this laptop; spoken answers "
                      f"{'on' if self.cfg.voice_speak else 'off'})"
                      if self.cfg.voice_enabled else "Voice: off ([voice] enabled = false)")
-        lines.append('Hands-free: listening for "Akshaya"' + (
+        lines.append('Hands-free: listening for "Touge"' + (
             ", answers only the owner's voice" if self.cfg.wake_only_my_voice else "")
-            if self.wake.on else "Hands-free: off (akshaya wake on)")
+            if self.wake.on else "Hands-free: off (touge wake on)")
         claude = self.claude.view()
         lines.append("Claude Code: hooks " + ("connected" if claude["hooks"] else
-                     "not connected (akshaya hook install)")
+                     "not connected (touge hook install)")
                      + f"; {len(claude['sessions'])} sessions, {claude['today']['turns']} turns today")
         if claude["sessions"]:
             lines.append(self.claude.summary())
@@ -1005,7 +1005,7 @@ class Daemon:
         rec = recipes.get(name)
         if rec is None:
             await send({"type": "error", "message": f"no recipe named {str(name)[:40]!r} "
-                                                    "(akshaya recipe list)"})
+                                                    "(touge recipe list)"})
             return
         recipes.record_run(rec["name"])
         await self._run_saved(rec["prompt"], f"recipe:{rec['name']}", f'recipe "{rec["title"]}"',
@@ -1160,7 +1160,7 @@ class Daemon:
     async def _job_change(self, send, params, verb: str, change) -> None:
         job_id = str(params.get("id", ""))[:12]
         if not change(job_id):
-            await send({"type": "error", "message": f"no job #{job_id} (akshaya job list)"})
+            await send({"type": "error", "message": f"no job #{job_id} (touge job list)"})
             return
         self.log.emit("file_write", f"jobs: {verb} #{job_id}", trigger="you")
         await send({"type": "ok"})
@@ -1178,12 +1178,12 @@ class Daemon:
         job = jobs.get(str(params.get("id", "")))
         if job is None:
             await send({"type": "error", "message": f"no job #{str(params.get('id', ''))[:12]}"
-                                                    " (akshaya job list)"})
+                                                    " (touge job list)"})
             return
         await self.run_job(job["id"], send)
 
     async def _m_access(self, params, send, reader) -> None:
-        """What Akshaya can reach right now, for the Access view. Labels only, never secrets."""
+        """What Touge can reach right now, for the Access view. Labels only, never secrets."""
         from amrit.connectors import google as gg
 
         def keys(provider: str) -> list[dict]:
@@ -1481,7 +1481,7 @@ class Daemon:
         self.log.emit(type, summary, trigger="you", **kw)
 
     async def _m_obsidian(self, params, send, reader) -> None:
-        """`akshaya obsidian`. Local only (not in REMOTE_ALLOWED or the window's ALLOWED)."""
+        """`touge obsidian`. Local only (not in REMOTE_ALLOWED or the window's ALLOWED)."""
         action = params.get("action", "status")
         try:
             if action == "connect":
@@ -1533,7 +1533,7 @@ class Daemon:
         hits = self.memory.find_projects(params.get("name", ""))
         exact = [p for p in hits if p["name"].lower() == params.get("name", "").lower()]
         if not (exact or hits):
-            await send({"type": "error", "message": "no project by that name (akshaya projects --scan)"})
+            await send({"type": "error", "message": "no project by that name (touge projects --scan)"})
             return
         p = (exact or hits)[0]
         d = await asyncio.to_thread(project_detail, Path(p["path"]))
@@ -1807,7 +1807,7 @@ class Daemon:
         await send({"type": "ok", "recorded": True})
 
     async def _m_hook_install(self, params, send, reader) -> None:
-        """`akshaya hook install`: a card to add Akshaya's hooks to Claude Code's settings.
+        """`touge hook install`: a card to add Touge's hooks to Claude Code's settings.
         Local only (not in REMOTE_ALLOWED or the window's ALLOWED)."""
         try:
             add = agent_bridge.missing_hooks()
@@ -1815,12 +1815,12 @@ class Daemon:
             await send({"type": "error", "message": str(e)})
             return
         if not add:
-            await send({"type": "ok", "message": "Claude Code already has Akshaya's hooks."})
+            await send({"type": "ok", "message": "Claude Code already has Touge's hooks."})
             return
         card = next((c for c in self.approvals.list("pending", 200)
                      if c["kind"] == "claude_hooks"), None)
         if card is None:
-            title = "Add Akshaya's hooks to Claude Code settings"
+            title = "Add Touge's hooks to Claude Code settings"
             cid = self.approvals.add("claude_hooks", title, {
                 "events": add, "command": agent_bridge.hook_command(),
                 "exists": agent_bridge.claude_settings_path().exists()})

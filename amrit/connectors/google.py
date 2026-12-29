@@ -1,13 +1,13 @@
 """Google: Gmail, Calendar and Tasks through your own OAuth client.
 
   * client file: ~/.amrit/credentials.json (downloaded from Google Cloud, never in the repo)
-  * sign-in: `akshaya google login` opens your browser once; the refresh token goes into the
+  * sign-in: `touge google login` opens your browser once; the refresh token goes into the
     OS keyring, not a token.json file
-  * extra accounts (`akshaya google login --account hack`) are read-only mail: keyring user
+  * extra accounts (`touge google login --account hack`) are read-only mail: keyring user
     "google:oauth:<label>", gmail.readonly only; ~/.amrit/google_accounts.json lists the
     labels and addresses (no secrets). Calendar, Tasks and drafts stay on the main account
-  * while the OAuth app is in Testing, Google expires the sign-in after 7 days; Akshaya then
-    raises NeedsLogin and tells you to run `akshaya google login` again
+  * while the OAuth app is in Testing, Google expires the sign-in after 7 days; Touge then
+    raises NeedsLogin and tells you to run `touge google login` again
 
 Reads happen freely. create_* functions write to your account and are only called after
 you approve a card (Phase 5).
@@ -74,7 +74,7 @@ def _keyring_user(account: str | None) -> str:
 
 def _login_cmd(account: str | None) -> str:
     label = extra_label(account)
-    return "akshaya google login" + (f" --account {label}" if label else "")
+    return "touge google login" + (f" --account {label}" if label else "")
 
 
 def index_file() -> Path:
@@ -136,7 +136,7 @@ def login(account: str | None = None) -> str:
     from google_auth_oauthlib.flow import InstalledAppFlow
 
     if account == MAIN:
-        raise NeedsLogin("'main' is your main account: run akshaya google login (no --account).")
+        raise NeedsLogin("'main' is your main account: run touge google login (no --account).")
     label = extra_label(account)
     f = client_file()
     if not f.exists():

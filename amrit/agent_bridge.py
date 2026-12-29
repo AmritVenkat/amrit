@@ -1,6 +1,6 @@
 """Bridge for coding agents (Claude Code today, Codex later).
 
-`akshaya hook` turns one hook JSON object from stdin into an `agent_hook` request to the daemon.
+`touge hook` turns one hook JSON object from stdin into an `agent_hook` request to the daemon.
 Only the event name, project folder name, a short message and a session prefix are sent: never
 transcript contents or full paths. The hook must never break the agent, so it always exits 0,
 prints nothing and gives up after about two seconds.
@@ -25,7 +25,7 @@ MAX_INPUT = 4 * 1024 * 1024
 RATE_LIMIT_S = 30
 HOOK_DEADLINE_S = 1.8
 SOURCES = {"claude-code": "Claude Code", "codex": "Codex"}
-# the Claude Code hooks Akshaya asks for
+# the Claude Code hooks Touge asks for
 HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "Notification", "Stop", "SessionEnd")
 # events whose message is never kept: a prompt must not reach the log or the session file
 NO_MESSAGE = frozenset({"SessionStart", "UserPromptSubmit", "SessionEnd"})
@@ -226,7 +226,7 @@ class SessionTracker:
         v = self.view()
         if not v["hooks"] and not v["sessions"]:
             return ("Claude Code isn't connected to me yet, so I can't tell. "
-                    "Run `akshaya hook install` on the laptop.")
+                    "Run `touge hook install` on the laptop.")
         words = {"working": "working", "needs_you": "waiting for your OK",
                  "finished": "finished", "idle": "idle"}
         lines = []
@@ -240,7 +240,7 @@ class SessionTracker:
                                         f"{t['work_min']} min of work."])
 
 
-# ---- `akshaya hook` ------------------------------------------------------
+# ---- `touge hook` ------------------------------------------------------
 
 def _read_stdin() -> bytes:
     """Read fd 0 directly: a thread stuck in sys.stdin would crash interpreter shutdown."""
@@ -279,11 +279,11 @@ def run_hook(source: str = "claude-code") -> int:
     return 0
 
 
-# ---- `akshaya hook setup` ------------------------------------------------
+# ---- `touge hook setup` ------------------------------------------------
 
 def hook_command() -> str:
     if os.name != "nt":
-        return "akshaya hook"
+        return "touge hook"
     # forward slashes: Claude Code runs hook commands in Git Bash on Windows
     return f'"{(config.home() / "bin" / "amrit.cmd").resolve().as_posix()}" hook'
 
@@ -296,11 +296,11 @@ def settings_snippet() -> str:
     return json.dumps({"hooks": {e: [_entry()] for e in HOOK_EVENTS}}, indent=2)
 
 
-# ---- `akshaya hook install` ----------------------------------------------
+# ---- `touge hook install` ----------------------------------------------
 # Writes ~/.claude/settings.json: only actions.execute calls install_hooks, after a Yes.
 
 BACKUP_SUFFIX = ".amrit-backup"
-_OURS = re.compile(r"""(?:amrit|akshaya)(\.cmd|\.exe)?["']?\s+hook\s*$""", re.I)
+_OURS = re.compile(r"""(?:amrit|akshaya|touge)(\.cmd|\.exe)?["']?\s+hook\s*$""", re.I)
 
 
 def claude_settings_path() -> Path:
@@ -314,7 +314,7 @@ def _read_settings(path: Path) -> tuple[dict, bytes | None]:
         raw = path.read_bytes()
     except FileNotFoundError:
         return {}, None
-    refuse = f"{path} %s, so I changed nothing. Fix it, or add the hooks by hand (akshaya hook setup)."
+    refuse = f"{path} %s, so I changed nothing. Fix it, or add the hooks by hand (touge hook setup)."
     try:
         text = raw.decode("utf-8-sig")
         data = json.loads(text) if text.strip() else {}
@@ -338,13 +338,13 @@ def _has_hook(entries: list) -> bool:
 
 
 def missing_hooks(path: Path | None = None) -> list[str]:
-    """The events that have no Akshaya hook yet. Raises ValueError (see _read_settings)."""
+    """The events that have no Touge hook yet. Raises ValueError (see _read_settings)."""
     data, _ = _read_settings(path or claude_settings_path())
     return [e for e in HOOK_EVENTS if not _has_hook(data.get("hooks", {}).get(e, []))]
 
 
 def install_hooks(path: Path | None = None) -> list[str]:
-    """Add Akshaya's hook to each event that lacks it, keeping everything else. Backup first,
+    """Add Touge's hook to each event that lacks it, keeping everything else. Backup first,
     atomic replace. Returns the events added ([] = nothing written)."""
     path = (path or claude_settings_path()).resolve()   # a symlinked file stays a link
     data, raw = _read_settings(path)

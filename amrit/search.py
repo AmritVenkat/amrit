@@ -69,4 +69,4 @@ def web_search(keys: KeyStore, query: str, n: int = 8,
                 errors.append(f"{provider}: {type(e).__name__}")
                 break  # provider problem: try the next provider
     raise SearchError("web search unavailable" + (f" ({', '.join(errors)})" if errors else
-                      ": add a key with akshaya keys add tavily"))
+                      ": add a key with touge keys add tavily"))

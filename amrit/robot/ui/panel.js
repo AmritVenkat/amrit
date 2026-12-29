@@ -1,13 +1,13 @@
 "use strict";
 
 // ---- the bot's name: picked in Profile, cached so the intro can use it at once ----------
-let BOT = "Akshaya";
+let BOT = "Touge";
 function cleanBot(n) {
   n = String(n || "").replace(/\s+/g, " ").trim().slice(0, 24);
   return /^[\p{L}\p{N}][\p{L}\p{N} .'\-]*$/u.test(n) ? n : "";
 }
 function applyBot(name) {
-  BOT = cleanBot(name) || "Akshaya";
+  BOT = cleanBot(name) || "Touge";
   try { localStorage.setItem("botName", BOT); } catch (e) { /* storage off: fine */ }
   document.title = BOT;
   const bw = document.getElementById("brandWord");
@@ -32,7 +32,7 @@ function applyBot(name) {
 // window.__BOT is put in by the app before this script runs (see panel.py)
 try { applyBot(window.__BOT || localStorage.getItem("botName")); } catch (e) { applyBot(window.__BOT || ""); }
 window.applyBot = applyBot;
-// Akshaya app window. Everything from the daemon (mail, web pages, repo text) is untrusted:
+// Touge app window. Everything from the daemon (mail, web pages, repo text) is untrusted:
 // it is put on the page with textContent, or through md() (md.js), which escapes before formatting.
 
 let bridge = null;
@@ -554,7 +554,7 @@ async function loadJobs() {
   if (!body) return;
   if (res.type === "error") { body.replaceChildren(el("p", { class: "note", text: res.message })); return; }
   if (!res.jobs.length) {
-    body.replaceChildren(el("p", { class: "note", text: 'No jobs yet. Try: akshaya job add "weekdays 08:00" --recipe <name>' }));
+    body.replaceChildren(el("p", { class: "note", text: 'No jobs yet. Try: touge job add "weekdays 08:00" --recipe <name>' }));
     return;
   }
   body.replaceChildren(el("ul", { class: "jobs" }, res.jobs.map(jobRow)));
@@ -689,7 +689,7 @@ async function loadAccess() {
     g.append(el("p", { class: "note" }, "To remove the permission at Google too, open ",
       el("a", { dataset: { url: "https://myaccount.google.com/permissions" }, text: "your Google account permissions" }), "."));
   } else {
-    g.append(grant("Not connected", a.google.client_file ? "Run: akshaya google login" : "Needs your OAuth client file in .amrit\\credentials.json", "off"));
+    g.append(grant("Not connected", a.google.client_file ? "Run: touge google login" : "Needs your OAuth client file in .amrit\\credentials.json", "off"));
   }
   box.append(g);
 

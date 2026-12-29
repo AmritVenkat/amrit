@@ -2,7 +2,7 @@
 // The sign-in opening: a full-screen, see-through window over the desktop (desktop/src/main.rs,
 // open_splash). Red and black, two original characters. A heartbeat runs along a red thread; Mira
 // leaps off a roof and throws it; Veer catches it and swings in; they dive at each other; the hit
-// throws a web over the glass and their faces join, AKSHAYA; then it tears open onto the desktop.
+// throws a web over the glass and their faces join, TOUGE; then it tears open onto the desktop.
 // One canvas and one clock: draw(t) paints any moment, so nothing drifts when the laptop is busy.
 // The phone app shows the same two files in a frame (opening.js there): keep both copies equal.
 // Click or any key skips it. Not shown when Windows animations are off.
@@ -328,7 +328,7 @@
   }
 
   function words(t) {
-    const name = "AKSHAYA", size = 104 * S, gap = size * 1.02, y = H * 0.42 + 290 * S;
+    const name = "TOUGE", size = 104 * S, gap = size * 1.02, y = H * 0.42 + 290 * S;
     ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
     ctx.font = `700 ${size}px Bahnschrift, "Segoe UI", sans-serif`;
     [...name].forEach((ch, i) => {

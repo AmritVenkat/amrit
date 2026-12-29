@@ -1,8 +1,8 @@
-"""The user's own Obsidian notes, asked for in chat or with `akshaya obsidian save`:
+"""The user's own Obsidian notes, asked for in chat or with `touge obsidian save`:
 
   "save this ChatGPT answer to Obsidian"   the copied text becomes a note in AI answers/ChatGPT
   "what do my notes say about X"           an answer from the notes, naming the ones used
-  "make an Obsidian note about X"          a new note in Akshaya/
+  "make an Obsidian note about X"          a new note in Touge/
 
 A new note starts with links to the related ones (`related`, no model), so Obsidian's graph
 fills in. Notes that already exist are never changed, so they get no links of their own.
@@ -315,7 +315,7 @@ class Notes:
             card = self.d.obsidian_card(obsidian.NOTES_KIND, "Add notes to Obsidian", state["path"])
             return {"ok": False, "card": card,
                     "text": f"Nothing is saved yet: adding notes to Obsidian needs your Yes, once. "
-                            f"Answer card #{card['id']} in the Inbox (or `akshaya inbox yes "
+                            f"Answer card #{card['id']} in the Inbox (or `touge inbox yes "
                             f"{card['id']}`), then ask me again."}
         return None
 

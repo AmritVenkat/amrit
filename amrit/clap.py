@@ -1,4 +1,4 @@
-"""Two claps wake Akshaya (part of hands-free, see wake.py). Plain arithmetic, no model.
+"""Two claps wake Touge (part of hands-free, see wake.py). Plain arithmetic, no model.
 
 A clap is a jump out of near silence that is loud, noisy (not a tone or a vowel) and gone again
 within a tenth of a second. Exactly two of them, evenly loud, with quiet before, between and

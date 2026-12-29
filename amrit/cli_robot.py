@@ -34,7 +34,7 @@ def robot_pid_path() -> Path:
 
 
 def robot_stop() -> bool:
-    """Close the robot started by `akshaya robot` (and its window). True if one was running."""
+    """Close the robot started by `touge robot` (and its window). True if one was running."""
     p = robot_pid_path()
     try:
         pid = int(p.read_text(encoding="utf-8").strip())
@@ -97,7 +97,7 @@ def timer_cmd(action: str, minutes: float | None, label: str, no_focus: bool) ->
         r = t["remaining_s"]
         kind = "🎯 Focus" if t["focus"] else "⏱ Timer"
         console.print(f"{kind}: [bold]{t['label']}[/]  {r // 60:02d}:{r % 60:02d} left"
-                      + ("  [dim](Akshaya's notifications muted)[/]" if t["focus"] else ""))
+                      + ("  [dim](Touge's notifications muted)[/]" if t["focus"] else ""))
     else:
         console.print("[dim]No timer running.[/]" if action != "stop" else "⏹ Timer stopped.")
     console.print(f"[dim]Focus today: {res['focus_today_min']:.0f} min[/]")
@@ -167,7 +167,7 @@ def voice_cmd(action: str, words: list[str], seconds: int) -> int:
             return 0
         text = " ".join(words).strip()
         if not text:
-            err.print('[red]Usage:[/] akshaya voice say "text"')
+            err.print('[red]Usage:[/] touge voice say "text"')
             return 1
         vs.say_now(text, cfg.voice_rate, cfg.voice_name)
         return 0
@@ -178,7 +178,7 @@ def voice_cmd(action: str, words: list[str], seconds: int) -> int:
     return 1
 
 
-# ---- hands-free: say "Akshaya" ----------------------------------------------------
+# ---- hands-free: say "Touge" ----------------------------------------------------
 
 def wake_enroll() -> int:
     """The same guided steps as the robot's "Teach my voice", shown here."""
@@ -190,20 +190,20 @@ def wake_enroll() -> int:
                 err.print(f"✖ {m['message']}", style="red", markup=False)
                 return 1
             if m["type"] == "enrolled":
-                console.print('[green]✔ I know your voice now, and I\'m listening for "Akshaya".[/] '
-                              "Off: akshaya wake off")
+                console.print('[green]✔ I know your voice now, and I\'m listening for "Touge".[/] '
+                              "Off: touge wake off")
                 return 0
             if m.get("again"):
                 console.print(f"[yellow]! {m['again']}[/]")
             console.print(f"[dim]{m['step']}/{m['of']}[/] Say: [bold]{m['say']}[/]" if m["say"]
                           else "Learning your voice…")
-        err.print("Akshaya stopped before your voice was saved.")
+        err.print("Touge stopped before your voice was saved.")
         return 1
 
     try:
         return asyncio.run(go())
     except (client.DaemonNotRunning, OSError):
-        err.print("Akshaya isn't running. Start it: akshaya start")
+        err.print("Touge isn't running. Start it: touge start")
         return 1
 
 
@@ -232,7 +232,7 @@ def wake_cmd(action: str) -> int:
         except (wake.WakeError, OSError) as e:
             err.print(f"✖ {e}", style="red", markup=False)
             return 1
-        console.print("[green]✔ Ready.[/] Next: akshaya wake enroll")
+        console.print("[green]✔ Ready.[/] Next: touge wake enroll")
         return 0
     if action == "enroll":
         return wake_enroll()
@@ -244,19 +244,19 @@ def wake_cmd(action: str) -> int:
     res = _wake_call("wake_state") if action == "status" else \
         _wake_call("wake_set", {"on": action == "on"})
     if res is None:
-        err.print("Akshaya isn't running. Start it: akshaya start")
+        err.print("Touge isn't running. Start it: touge start")
         return 1
     if res["type"] == "error":
         err.print(f"✖ {res['message']}", style="red", markup=False)
         return 1
     if res["on"]:
         who = "only your voice" if res["only_my_voice"] else "anyone's voice"
-        console.print(f'[green]Listening for "Akshaya"[/], answering {who}. Off: akshaya wake off',
+        console.print(f'[green]Listening for "Touge"[/], answering {who}. Off: touge wake off',
                       highlight=False)
         return 0
     console.print("Hands-free is off: the microphone is closed.")
     if action == "status":
-        console.print("Next: akshaya wake " + ("setup" if not res["models"] else
+        console.print("Next: touge wake " + ("setup" if not res["models"] else
                       "enroll" if not res["enrolled"] else "on"), highlight=False)
     return 0
 
@@ -279,7 +279,7 @@ def autostart_cmd(action: str) -> int:
                     winreg.DeleteValue(k, old)
                 except FileNotFoundError:
                     pass
-            console.print("[green]✔ Akshaya starts when you sign in[/] (service + tray app).")
+            console.print("[green]✔ Touge starts when you sign in[/] (service + tray app).")
         elif action == "off":
             for name in (RUN_NAME, *LEGACY_RUN_NAMES):
                 try:
@@ -292,7 +292,7 @@ def autostart_cmd(action: str) -> int:
                 val, _ = winreg.QueryValueEx(k, RUN_NAME)
                 console.print(f"Autostart [green]on[/]: {val}")
             except FileNotFoundError:
-                console.print("Autostart [dim]off[/]. Turn on: akshaya autostart on")
+                console.print("Autostart [dim]off[/]. Turn on: touge autostart on")
     return 0
 
 
@@ -302,19 +302,19 @@ def add_parsers(sub) -> None:
     rb = sub.add_parser("robot", help="show the floating robot")
     rb.add_argument("--foreground", action="store_true", help=argparse_hidden())
     rb.add_argument("--no-voice", action="store_true", help="no push-to-talk hotkeys")
-    tm = sub.add_parser("timer", help="focus timer: akshaya timer 25 \"essay\"")
+    tm = sub.add_parser("timer", help="focus timer: touge timer 25 \"essay\"")
     tm.add_argument("minutes", nargs="?", help="minutes, or 'stop' / 'status'")
     tm.add_argument("label", nargs="*")
     tm.add_argument("--no-focus", action="store_true", help="don't mute notifications")
     vo = sub.add_parser("voice", help="voice: test the mic, say something, list voices")
     vo.add_argument("action", choices=["test", "say", "voices"], nargs="?", default="test")
-    vo.add_argument("text", nargs="*", help="what to say (akshaya voice say)")
+    vo.add_argument("text", nargs="*", help="what to say (touge voice say)")
     vo.add_argument("--seconds", type=int, default=4)
-    wk = sub.add_parser("wake", help='hands-free: say "Akshaya" and talk')
+    wk = sub.add_parser("wake", help='hands-free: say "Touge" and talk')
     wk.add_argument("action", choices=["on", "off", "status", "setup", "enroll", "forget"],
                     nargs="?", default="status")
     sub.add_parser("doctor", help="check setup: what works, what's missing, how to fix")
-    au = sub.add_parser("autostart", help="start Akshaya when you sign in")
+    au = sub.add_parser("autostart", help="start Touge when you sign in")
     au.add_argument("action", choices=["on", "off", "status"], nargs="?", default="status")
 
 
@@ -336,7 +336,7 @@ def dispatch(args) -> int | None:
         try:
             minutes = float(m)
         except ValueError:
-            err.print("[red]Usage:[/] akshaya timer 25 \"what you're doing\" | stop | status")
+            err.print("[red]Usage:[/] touge timer 25 \"what you're doing\" | stop | status")
             return 1
         return timer_cmd("start", minutes, " ".join(args.label), args.no_focus)
     if args.cmd == "voice":

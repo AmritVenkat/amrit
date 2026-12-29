@@ -346,7 +346,7 @@ def test_config_section_is_appended_to_an_old_config():
 
 @pytest.mark.parametrize("md,plain", [
     ("# Title\n\n- one\n- **two**", "Title. one. two."),
-    ("Run `akshaya voice` now.", "Run akshaya voice now."),
+    ("Run `touge voice` now.", "Run touge voice now."),
     ("Before\n```\nrm x\n```\nAfter", "Before. code omitted. After."),
     ("Cut off\n```py\nx = 1", "Cut off. code omitted."),
     ("Scores:\n| a | b |\n|---|---|\n| 1 | 2 |\n", "Scores: see the screen."),
@@ -356,6 +356,13 @@ def test_config_section_is_appended_to_an_old_config():
 ])
 def test_speakable(md, plain):
     assert speakable(md).rstrip(".") == plain.rstrip(".")
+
+
+def test_her_name_is_said_the_japanese_way():
+    from amrit.voice_service import as_said
+
+    assert as_said("I'm Touge. Run touge start.") == "I'm Toh-geh. Run Toh-geh start."
+    assert as_said("a gouge") == "a gouge"
 
 
 def test_speakable_is_cut_short():

@@ -1,4 +1,4 @@
-"""Akshaya's look and motion, drawn with QPainter (vector, sharp at any size, no image files).
+"""Touge's look and motion, drawn with QPainter (vector, sharp at any size, no image files).
 
 A masked web-slinger hanging upside down from its silk thread: boots pressed together round
 the thread, knees out, one hand gripping the line, the other hanging free. Crimson suit with
@@ -261,7 +261,7 @@ class FaceState:
         self.springs["hraise"].vel = 16.0         # he lifts the hammer to catch it
 
     def shield(self) -> None:
-        """Akshaya is guarding: asked before acting, or refused something."""
+        """Touge is guarding: asked before acting, or refused something."""
         self.shield_t = self.t
 
     # ---- simulation ----------------------------------------------------
@@ -414,7 +414,7 @@ class FaceState:
         return QColor(70, 80, 100, int(120 * a)) if self.offline else _alpha(self.glow, a)
 
     def _web_back(self, p, cx, cy, busy):
-        """An orb web behind Akshaya: spokes and a spiral of silk. Turns slowly while busy."""
+        """An orb web behind Touge: spokes and a spiral of silk. Turns slowly while busy."""
         rm = self.reduced_motion
         turn = 0.0 if rm else self.t * 12 * busy
         a = 0.10 if self.offline else 0.16 + 0.10 * busy

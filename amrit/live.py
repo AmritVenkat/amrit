@@ -26,14 +26,14 @@ def load_recognizer():
 
 
 def tidy(raw: str, called: bool = False) -> str:
-    """"AND OXIA PLAY A SONG" -> "Akshaya, play a song". `called`: hands-free, so anything
-    before the name was not meant for Akshaya."""
+    """"AND TO GAY PLAY A SONG" -> "Touge, play a song". `called`: hands-free, so anything
+    before the name was not meant for Touge."""
     text = raw.strip().lower()
     if text == "and" or text.startswith("and "):     # what the silence at the start turns into
         text = text[4:]
-    rest, named = wake.strip_name(text, anywhere=called)
-    if named and (called or not text.startswith("actually")):    # a real first word far more often
-        text = "Akshaya" + (", " + rest if rest else "")
+    rest, named = wake.strip_rough(text) if called else wake.strip_name(text)
+    if named:
+        text = "Touge" + (", " + rest if rest else "")
     text = re.sub(r"\bi\b", "I", text)
     return (text[:1].upper() + text[1:])[-MAX_CHARS:]
 

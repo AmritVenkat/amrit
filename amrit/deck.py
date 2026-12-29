@@ -53,7 +53,7 @@ MIN_WIDTH, MAX_WIDTH, DEFAULT_WIDTH = 320, 1280, 960
 JPEG_QUALITY = 55
 CALENDAR_EVERY_S = 600
 MAX_TODAY = 8
-SCREEN_OFF_MESSAGE = "screen view is off: run akshaya deck screen on"
+SCREEN_OFF_MESSAGE = "screen view is off: run touge deck screen on"
 
 
 class _BitmapInfo(ctypes.Structure):

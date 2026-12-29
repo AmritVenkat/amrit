@@ -4,7 +4,7 @@
   * faster-whisper turns it into text on this laptop (the model downloads once, ~150 MB
     for base.en, on first use)
   * a cleanup step removes filler words
-  * ask hotkey -> the text goes to Akshaya; dictate hotkey -> it is typed into the focused app
+  * ask hotkey -> the text goes to Touge; dictate hotkey -> it is typed into the focused app
 
 Install with: pip install -e ".[voice]"
 """

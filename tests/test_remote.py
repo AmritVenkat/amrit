@@ -70,7 +70,7 @@ def test_pairing_stores_only_the_hash():
         status, body = await http_(d, "POST", "/v1/pair",
                                    {"code": msg["code"].lower(), "device": "Pixel\x07 7"})
         reply = json.loads(body)
-        assert status == 200 and reply["device_id"] == "d1" and reply["name"] == "Akshaya"
+        assert status == 200 and reply["device_id"] == "d1" and reply["name"] == "Touge"
         assert len(reply["token"]) == 43
         text = remote.devices_path().read_text(encoding="utf-8")
         assert reply["token"] not in text

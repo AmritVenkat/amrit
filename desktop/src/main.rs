@@ -1,5 +1,5 @@
-//! Akshaya desktop app (Tauri). Lives in the tray with the floating robot (robot.html, a small
-//! transparent always-on-top window). The Akshaya window runs the same page as the Qt app and is
+//! Touge desktop app (Tauri). Lives in the tray with the floating robot (robot.html, a small
+//! transparent always-on-top window). The Touge window runs the same page as the Qt app and is
 //! destroyed when closed, so it uses no RAM until opened again.
 //! `--hidden` starts in the tray only, `--panel` also opens the window. A second launch opens it.
 //! `--music[=<open.spotify.com page>]` opens the window on its Music tab (music.rs).
@@ -46,7 +46,7 @@ const RUNNABLE: &[&str] = &[
     "scr", "pif", "hta", "cpl", "reg", "jar",
 ];
 const BACKLOG_MAX: usize = 300;
-/// Tabs the robot menu may open in the Akshaya window.
+/// Tabs the robot menu may open in the Touge window.
 const TABS: &[&str] = &["core", "chat", "music", "inbox", "today", "skills", "profile", "vault", "activity", "access"];
 /// The robot box in logical pixels (same as the Qt robot).
 const ROBOT: f64 = 140.0;
@@ -261,12 +261,12 @@ fn open_panel_tab(app: &AppHandle, tab: Option<&'static str>) -> tauri::Result<(
                 let _ = w.eval(show_tab_js(t));
             }
         })
-        .title("Akshaya")
+        .title("Touge")
         .additional_browser_args(BROWSER_ARGS)
         .inner_size(1180.0, 760.0)
         .min_inner_size(900.0, 600.0)
         .theme(Some(Theme::Dark))
-        .initialization_script("window.__BOT = 'Akshaya'; window.__NO_INTRO = true;")
+        .initialization_script("window.__BOT = 'Touge'; window.__NO_INTRO = true;")
         .on_navigation(move |url| {
             // only the app's own pages load here; web links open in your normal browser
             let local = url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost");
@@ -326,7 +326,7 @@ fn open_splash(app: &AppHandle) -> tauri::Result<()> {
     let Some(m) = app.primary_monitor()? else { return Ok(()) };
     SPLASH.fetch_add(1, Ordering::SeqCst);
     let w = WebviewWindowBuilder::new(app, "splash", WebviewUrl::App("splash.html".into()))
-        .title("Akshaya")
+        .title("Touge")
         .additional_browser_args(BROWSER_ARGS)
         .decorations(false)
         .transparent(true)
@@ -399,7 +399,7 @@ fn show_robot(app: &AppHandle) {
     robot::show(app, robot_start_pos(app), true);
 }
 
-/// The Akshaya window at one of its tabs (from the page or the robot menu).
+/// The Touge window at one of its tabs (from the page or the robot menu).
 #[tauri::command]
 fn open_tab(app: AppHandle, tab: String) {
     if let Some(t) = TABS.iter().find(|t| **t == tab) {
@@ -426,7 +426,7 @@ fn open_note(app: &AppHandle) -> tauri::Result<()> {
         return w.set_focus();
     }
     WebviewWindowBuilder::new(app, "note", WebviewUrl::App("note.html".into()))
-        .title("Akshaya: quick note")
+        .title("Touge: quick note")
         .inner_size(460.0, 64.0)
         .resizable(false)
         .maximizable(false)
@@ -458,13 +458,13 @@ fn quick_note(app: AppHandle, text: String) {
 }
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open Akshaya", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open Touge", true, None::<&str>)?;
     let robot = MenuItem::with_id(app, "robot", "Show robot", true, None::<&str>)?;
     let intro = MenuItem::with_id(app, "intro", "Play the opening", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit the Akshaya app", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit the Touge app", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &robot, &intro, &quit])?;
     let mut b = TrayIconBuilder::with_id("main")
-        .tooltip("Akshaya: built by Amrit")
+        .tooltip("Touge: built by Amrit")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id.as_ref() {
@@ -502,7 +502,7 @@ fn main() {
     if !(cfg!(debug_assertions) && std::env::var_os("AMRIT_ROBOT_DEMO").is_some()) {
         // first: a second launch hands over to this one and just opens the window
         app = app.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            // `akshaya intro` sends --hidden --intro: only the opening, no window
+            // `touge intro` sends --hidden --intro: only the opening, no window
             let has = |f: &str| args.iter().any(|a| a == f);
             if has("--intro") {
                 let _ = open_splash(app);
@@ -519,7 +519,7 @@ fn main() {
         .manage(Events::default())
         .invoke_handler(|invoke: tauri::ipc::Invoke| {
             if music::is_player(invoke.message.webview_ref().label()) {
-                invoke.resolver.reject("not allowed"); // web pages never reach Akshaya
+                invoke.resolver.reject("not allowed"); // web pages never reach Touge
                 return true;
             }
             COMMANDS(invoke)
@@ -534,7 +534,7 @@ fn main() {
             if !args.iter().any(|a| a == "--hidden") {
                 show_robot(&h);
             } else {
-                // only the tray icon, but "Akshaya" and the talk key still bring up the animation
+                // only the tray icon, but "Touge" and the talk key still bring up the animation
                 robot::show(&h, robot_start_pos(&h), false);
             }
             if args.iter().any(|a| a == "--intro") {
@@ -548,7 +548,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while starting Akshaya")
+        .expect("error while starting Touge")
         .run(|_app, ev| {
             // closing the window keeps the app in the tray; only "Quit" (exit code set) ends it
             if let RunEvent::ExitRequested { api, code, .. } = ev {

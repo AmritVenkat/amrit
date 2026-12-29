@@ -386,13 +386,13 @@ class RemoteLink:
     def new_code(self) -> dict:
         """A one-time pairing code for the QR. Raises ValueError with the reason it can't."""
         if self.d.router.privacy:
-            raise ValueError("local-only mode is on, so the phone link is off (akshaya privacy off)")
+            raise ValueError("local-only mode is on, so the phone link is off (touge privacy off)")
         if not self.d.cfg.remote_enabled:
             raise ValueError("the phone app link is turned off ([remote] enabled = false)")
         if self.address is None:
             raise ValueError(f"the phone app link is off: {self._off_logged or OFF_NO_TAILSCALE}")
         if len(self.devices.load()) >= MAX_DEVICES:
-            raise ValueError(f"{MAX_DEVICES} devices are paired already: akshaya phone revoke <id>")
+            raise ValueError(f"{MAX_DEVICES} devices are paired already: touge phone revoke <id>")
         code = "".join(secrets.choice(CODE_CHARS) for _ in range(8))
         expires = time.time() + CODE_TTL_S
         self._code = {"code": code, "expires": expires, "tries": 0}

@@ -1,7 +1,7 @@
 """The user's own small address book: who "Manohar" is on WhatsApp and Gmail.
 
 `~/.amrit/contacts.json`, a list of {"name", "phone", "email"}. Only what the user saved
-(chat, `akshaya contacts add`, or an answer to "what's their number?"). Never put in a prompt.
+(chat, `touge contacts add`, or an answer to "what's their number?"). Never put in a prompt.
 """
 
 from __future__ import annotations
@@ -119,7 +119,7 @@ def remove(name: str) -> bool:
 
 
 SAVE = re.compile(
-    r"^\W*(?:(?:hey|ok|please|pls|akshaya|can you)\W+)*(?:save|add|store|update|new)\s+"
+    r"^\W*(?:(?:hey|ok|please|pls|touge|akshaya|can you)\W+)*(?:save|add|store|update|new)\s+"
     r"(?:a |the |new )?(?:contact|number|phone number|email)\s*(?:of|for|:)?\s*(?P<rest>.+)$",
     re.I | re.S)
 

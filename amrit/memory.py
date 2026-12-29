@@ -1,4 +1,4 @@
-"""What Akshaya knows about you. All of it is visible and editable with `akshaya memory`.
+"""What Touge knows about you. All of it is visible and editable with `touge memory`.
 
   facts      : profile, goals, skills, routines, preferences, notes
   summaries  : short rolling notes of past chats (never full transcripts)
@@ -209,7 +209,7 @@ class Memory:
 
         facts = [f for f in self.facts() if include_private or not about_messages(f["text"])]
         if facts:
-            parts.append("What you know about the user (from `akshaya memory`):")
+            parts.append("What you know about the user (from `touge memory`):")
             for f in facts:
                 parts.append(f"- [{f['kind']}] {f['text']}")
         projs = self.projects()[:15]

@@ -1,4 +1,4 @@
-"""How events look in the terminal (akshaya watch, akshaya log, inline in akshaya chat)."""
+"""How events look in the terminal (touge watch, touge log, inline in touge chat)."""
 
 from __future__ import annotations
 

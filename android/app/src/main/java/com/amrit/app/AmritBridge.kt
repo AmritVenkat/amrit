@@ -184,7 +184,7 @@ class AmritBridge(private val activity: MainActivity, private val web: WebView) 
             else Authenticators.BIOMETRIC_WEAK
         try {
             val info = BiometricPrompt.PromptInfo.Builder()
-                .setTitle("Akshaya")
+                .setTitle("Touge")
                 .setSubtitle(reason.take(80))
                 .setAllowedAuthenticators(biometric or Authenticators.DEVICE_CREDENTIAL)
                 .build()

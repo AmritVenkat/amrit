@@ -13,7 +13,7 @@ def send_ntfy(
     topic: str,
     message: str,
     *,
-    title: str = "Akshaya",
+    title: str = "Touge",
     priority: str = "default",
     tags: str = "robot",
     click: str | None = None,

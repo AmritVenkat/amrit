@@ -76,7 +76,7 @@ class Hub:
                 s = self.keys.secret("github", k.label)
                 if s:
                     return s
-        raise ConnectorError("No GitHub token. Add one: akshaya keys add github")
+        raise ConnectorError("No GitHub token. Add one: touge keys add github")
 
     async def github(self, emit: Emit | None = None, force: bool = False) -> dict:
         def fetch():

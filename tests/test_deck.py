@@ -162,7 +162,7 @@ def test_deck_state_without_google(monkeypatch):
 def test_screen_off_by_default_then_on_and_clamped():
     async def fn(d):
         msg = await client.call("deck_screen")
-        assert msg == {"type": "error", "message": "screen view is off: run akshaya deck screen on"}
+        assert msg == {"type": "error", "message": "screen view is off: run touge deck screen on"}
         config.set_deck_screen_view(True)   # no restart
         assert "screen view on" in d.about_state()
         from PIL import Image

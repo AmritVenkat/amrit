@@ -250,12 +250,12 @@ def test_bot_name_is_fixed():
     from amrit import profile
     from amrit.naming import CREDIT, bot_name
 
-    assert bot_name() == "Akshaya" and CREDIT == "Built by Amrit"
+    assert bot_name() == "Touge" and CREDIT == "Built by Amrit"
     profile.save({**profile.empty(), "bot_name": "Spidey"})   # an old profile field is ignored
-    assert bot_name() == "Akshaya" and "bot_name" not in profile.load()
+    assert bot_name() == "Touge" and "bot_name" not in profile.load()
     from amrit.agent import SYSTEM_PROMPT
 
-    assert SYSTEM_PROMPT.format(bot=bot_name(), today="x").startswith("You are Akshaya,")
+    assert SYSTEM_PROMPT.format(bot=bot_name(), today="x").startswith("You are Touge,")
 
 
 def test_old_names_are_migrated(tmp_path, monkeypatch):
@@ -288,7 +288,7 @@ def test_old_names_are_migrated(tmp_path, monkeypatch):
 
 
 def test_new_command_name_joins_the_old_one(amrit_home):
-    """After an update both `akshaya` and `amrit` work; the Claude Code hook uses the old shim."""
+    """After an update `touge`, `akshaya` and `amrit` all work; the Claude Code hook uses the old shim."""
     from amrit import cli
     from amrit.naming import COMMAND
 
@@ -300,14 +300,14 @@ def test_new_command_name_joins_the_old_one(amrit_home):
     cli.ensure_command()
     if os.name == "nt":
         new, old = (bin_dir / f"{COMMAND}.cmd").read_text(), (bin_dir / "amrit.cmd").read_text()
-        assert new == old and "amrit.exe" in new
+        assert new == old == (bin_dir / "akshaya.cmd").read_text() and "amrit.exe" in new
 
 
 def test_hooks_are_recognised_under_both_command_names():
     from amrit.agent_bridge import _OURS
     from amrit.naming import COMMAND
 
-    for cmd in ("amrit hook", f"{COMMAND} hook", '"C:/x/.amrit/bin/amrit.cmd" hook',
+    for cmd in ("amrit hook", "akshaya hook", f"{COMMAND} hook", '"C:/x/.amrit/bin/amrit.cmd" hook',
                 f'"C:/x/.amrit/bin/{COMMAND}.cmd" hook'):
         assert _OURS.search(cmd), cmd
 

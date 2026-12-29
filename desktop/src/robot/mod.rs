@@ -125,7 +125,7 @@ pub enum Msg {
     VoicePartial(String),
     /// how loud the user is (0..1), for the animation
     VoiceLevel(f32),
-    /// Akshaya talks (what she says) or has finished (None)
+    /// Touge talks (what she says) or has finished (None)
     Speaking(Option<String>),
     /// she was called, but nothing was asked
     WakeNothing,
@@ -215,7 +215,7 @@ fn run(app: AppHandle, pos: (i32, i32), l: Arc<Link>, visible: bool) {
         let Ok(hwnd) = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
             class,
-            w!("Akshaya robot"),
+            w!("Touge robot"),
             WS_POPUP,
             pos.0,
             pos.1,
@@ -427,7 +427,7 @@ fn free_dib(slot: &mut Option<Dib>) {
 
 const SHOT_LIFE: f32 = 0.9;
 
-/// A click-through layer for the web shot: when a task finishes Akshaya shoots a line of web from
+/// A click-through layer for the web shot: when a task finishes Touge shoots a line of web from
 /// its free hand up toward the middle of the screen, where it sticks with a splat, slackens and
 /// fades (~0.9 s, no flashing). The window covers only the shot's box, so frames stay cheap.
 struct Shot {
@@ -473,7 +473,7 @@ fn shot_window() -> Option<HWND> {
         CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
             class,
-            w!("Akshaya web shot"),
+            w!("Touge web shot"),
             WS_POPUP,
             0,
             0,
@@ -887,7 +887,7 @@ impl Robot {
                     self.flash("happy", 2.5);
                     let short: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
                     if self.voice != "speaking" {
-                        self.orb_note("AKSHAYA", &short, 6); // speech, if any, takes over from here
+                        self.orb_note("TOUGE", &short, 6); // speech, if any, takes over from here
                     }
                     self.say(if short.is_empty() { "Done." } else { &short }, 12.0);
                 }
@@ -901,7 +901,7 @@ impl Robot {
                     let was = self.st["wake"].as_bool();
                     self.st["wake"] = json!(on);
                     if was.is_some_and(|w| w != on) {
-                        self.say(if on { "Hands-free is on. Say \"Akshaya\"." } else { "Hands-free is off." }, 5.0);
+                        self.say(if on { "Hands-free is on. Say \"Touge\"." } else { "Hands-free is off." }, 5.0);
                     }
                 }
                 Msg::Teach(line) => {
@@ -912,7 +912,7 @@ impl Robot {
                     self.st["wake_voice"] = json!(true);
                     self.st["wake"] = json!(true);
                     self.flash("happy", 4.0);
-                    self.say("I know your voice now. Just say \"Akshaya\".", 10.0);
+                    self.say("I know your voice now. Just say \"Touge\".", 10.0);
                 }
                 Msg::WakeHeard => {
                     if self.voice == "idle" || self.voice == "speaking" {
@@ -956,7 +956,7 @@ impl Robot {
                 }
                 Msg::WakeNothing => {
                     self.voice = "idle";
-                    self.say("I'm here. Say \"Akshaya\" and what you need.", 5.0);
+                    self.say("I'm here. Say \"Touge\" and what you need.", 5.0);
                 }
                 Msg::WakeIgnored => {
                     self.voice = "idle";
@@ -1002,7 +1002,7 @@ impl Robot {
             match d["deck_screen"].as_str() {
                 Some("on") => {
                     self.face.shield();
-                    self.say("Your phone can see this screen for 30 min. Turn off: akshaya deck screen off", 12.0);
+                    self.say("Your phone can see this screen for 30 min. Turn off: touge deck screen off", 12.0);
                 }
                 Some("off") => self.say("Phone screen view is off.", 4.0),
                 _ => {}
@@ -1206,7 +1206,7 @@ impl Robot {
             icon, label: label.into(), hint: hint.into(), accent, action,
         };
         let mut v = vec![
-            it('\u{E945}', "Open Akshaya", Action::Tab("core"), "", false),
+            it('\u{E945}', "Open Touge", Action::Tab("core"), "", false),
             it('\u{E8BD}', "Chat", Action::Tab("chat"), "", false),
             it('\u{E715}', "Inbox", Action::Tab("inbox"), &if pending > 0 { pending.to_string() } else { String::new() }, false),
             it('\u{E787}', "Forecast", Action::Tab("today"), "", false),
@@ -1219,14 +1219,14 @@ impl Robot {
         ];
         self.menu.n_main = v.len();
         if !self.online {
-            v.push(it('\u{E768}', "Start Akshaya", Action::Start, "", true));
+            v.push(it('\u{E768}', "Start Touge", Action::Start, "", true));
         }
         if timer {
             v.push(it('\u{E71A}', "Stop focus", Action::StopFocus, &tt, false));
         } else {
             v.push(it('\u{E916}', "Focus 25 min", Action::Focus, "mutes alerts", false));
         }
-        v.push(it('\u{E720}', "Talk to Akshaya", Action::Voice, "", false));
+        v.push(it('\u{E720}', "Talk to Touge", Action::Voice, "", false));
         v.push(it('\u{E70F}', "Quick note", Action::Note, "", false));
         v.push(if priv_ {
             it('\u{E785}', "Use cloud again", Action::Privacy(false), "", true)
@@ -1235,11 +1235,11 @@ impl Robot {
         });
         if self.voice_key != "off" {
             v.push(if self.st["wake_voice"] == json!(false) {
-                it('\u{E720}', "Teach my voice", Action::Teach, "then just say \"Akshaya\"", true)
+                it('\u{E720}', "Teach my voice", Action::Teach, "then just say \"Touge\"", true)
             } else if self.st["wake"].as_bool().unwrap_or(false) {
-                it('\u{E720}', "Stop listening", Action::Wake(false), "for \"Akshaya\"", true)
+                it('\u{E720}', "Stop listening", Action::Wake(false), "for \"Touge\"", true)
             } else {
-                it('\u{E720}', "Hands-free", Action::Wake(true), "say \"Akshaya\"", false)
+                it('\u{E720}', "Hands-free", Action::Wake(true), "say \"Touge\"", false)
             });
         }
         v
@@ -1331,7 +1331,7 @@ impl Robot {
             }
             Action::Start => {
                 crate::start_daemon();
-                self.say("Starting Akshaya…", 3.0);
+                self.say("Starting Touge…", 3.0);
             }
             Action::Focus => {
                 tauri::async_runtime::spawn(async move {
@@ -1910,7 +1910,7 @@ impl Robot {
             let sub = if it.hint.chars().all(|ch| ch.is_ascii_digit()) { String::new() } else { it.hint.clone() };
             (it.label.to_uppercase(), sub, if it.accent { hex(GOLD) } else { hex("#EAF6FF") })
         } else {
-            ("AKSHAYA".to_string(), self.menu.status.clone(), hex("#EAF6FF"))
+            ("TOUGE".to_string(), self.menu.status.clone(), hex("#EAF6FF"))
         };
         let ax = (cc + (R_OUT + 72.0) * self.menu.facing.cos()).clamp(110.0, SIZE - 110.0);
         let ay = (cc + (R_OUT + 72.0) * self.menu.facing.sin()).clamp(30.0, SIZE - 40.0);
@@ -1949,7 +1949,7 @@ mod bench {
         for (mode, s) in [(Mode::Listening, 1.0), (Mode::Thinking, 1.0), (Mode::Speaking, 1.0), (Mode::Speaking, 1.5)] {
             let mut orb = Orb::new(false);
             orb.set(mode);
-            orb.say("Akshaya, what's on my calendar today?");
+            orb.say("Touge, what's on my calendar today?");
             let n = 300;
             let t = Instant::now();
             for _ in 0..n {

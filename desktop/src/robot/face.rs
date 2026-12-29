@@ -1,4 +1,4 @@
-//! Akshaya's look and motion, ported from amrit/robot/face.py (same poses, springs and timings).
+//! Touge's look and motion, ported from amrit/robot/face.py (same poses, springs and timings).
 //! An original masked web-slinger hanging upside down from its silk thread; lens rims and
 //! edge light follow the mood colour. Drawn in a 120x128 box, scaled to fit.
 

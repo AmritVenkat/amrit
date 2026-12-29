@@ -1,4 +1,4 @@
-"""`akshaya keys test`: one tiny real request per key, to prove it works."""
+"""`touge keys test`: one tiny real request per key, to prove it works."""
 
 from __future__ import annotations
 

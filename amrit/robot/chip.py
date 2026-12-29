@@ -29,7 +29,7 @@ WORK_TYPES = {"user_input", "plan", "tool_call", "tool_result", "file_read", "fi
 # ---- status chip -------------------------------------------------------------------
 
 class StatusChip(QWidget):
-    """Shows what Akshaya is doing right now, with a spinner and a seconds counter.
+    """Shows what Touge is doing right now, with a spinner and a seconds counter.
     Click it to open the Activity view."""
 
     clicked = Signal()

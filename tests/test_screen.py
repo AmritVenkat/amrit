@@ -1,4 +1,4 @@
-"""Akshaya looking at the screen: off by default, local model only, nothing stored."""
+"""Touge looking at the screen: off by default, local model only, nothing stored."""
 
 import json
 

@@ -176,7 +176,7 @@ def add(schedule: str, recipe: str | None = None, prompt: str | None = None,
     if recipe:
         rec = recipes.get(recipe)
         if rec is None:
-            raise ValueError(f"no recipe named {recipe[:40]!r} (akshaya recipe list)")
+            raise ValueError(f"no recipe named {recipe[:40]!r} (touge recipe list)")
         what, fallback = {"recipe": rec["name"]}, rec["title"]
     else:
         if len(prompt) > recipes.MAX_PROMPT or len(redact(prompt)) > recipes.MAX_PROMPT:

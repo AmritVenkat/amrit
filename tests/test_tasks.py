@@ -254,13 +254,13 @@ def test_file_changed_after_the_card_is_not_sent(files, mailed):
 
 def test_expired_google_sign_in_says_what_to_run(files, monkeypatch):
     def expired(*a):
-        raise gg.NeedsLogin("Google sign-in expired. Run: akshaya google login")
+        raise gg.NeedsLogin("Google sign-in expired. Run: touge google login")
 
     monkeypatch.setattr(gg, "send_mail", expired)
     contacts.save("Manohar", email="j@example.com")
     d, _ = setup(files, [send_step(via="gmail", text="hello")])
     say(d, "mail manohar saying hello")
-    assert "akshaya google login" in text(say(d, "yes"))
+    assert "touge google login" in text(say(d, "yes"))
 
 
 def test_send_mail_builds_a_real_message(tmp_path, monkeypatch):
@@ -508,7 +508,7 @@ def test_model_quirks_are_cleaned_up():
 @pytest.mark.parametrize("said,yes", [
     (FULL, True), ("play some son gsam to spoity", True), ("open notepad", True),
     ("send the deck to priya on gmail", True), ("whatsapp mom i am late", True),
-    ("hey akshaya can you open chrome", True), ("copy my resume to desktop", True),
+    ("hey touge can you open chrome", True), ("copy my resume to desktop", True),
     ("what is an open source license", False), ("i asked to you to play in youtube", True),
     ("what's worng is the same play sidsriram on youtube", True), ("yo put on sid sriram in yt", True),
     ("can u plz opn my dowloads folder", True), ("shoot manohar a whatsap sayin hi", True),
@@ -561,7 +561,7 @@ def test_card_text_for_every_screen(files):
     ("Open what'sapp and send hi to Kavish", "Kavish", "whatsapp", "hi"),
     ("send hi to kavish on whatsap", "kavish", "whatsapp", "hi"),
     ("send hi to kavish", "kavish", "any", "hi"),
-    ("akshaya, please message kavish saying i am late", "kavish", "any", "i am late"),
+    ("touge, please message kavish saying i am late", "kavish", "any", "i am late"),
     ("whatsapp kavish: come at 5", "kavish", "whatsapp", "come at 5"),
     ('send "os notes are ready" to kavish on whatsapp', "kavish", "whatsapp", "os notes are ready"),
     ("send a message to Kavish Kumar on whatsapp saying good morning", "Kavish Kumar", "whatsapp",

@@ -1,9 +1,9 @@
-//! Spotify inside the Akshaya window: Spotify's own web player (open.spotify.com) in a child
-//! window laid over the page's Music tab. You sign in on Spotify's page, so Akshaya holds no
+//! Spotify inside the Touge window: Spotify's own web player (open.spotify.com) in a child
+//! window laid over the page's Music tab. You sign in on Spotify's page, so Touge holds no
 //! Spotify key, token or password, and nothing is changed or scripted on that page.
 //! It is made when the Music tab is first opened, and it can't call any command here (its pages
 //! are remote and it is in no capability; `main.rs` refuses the label as well).
-//! Closing the Akshaya window while a song plays only hides it; it is freed once the music stops.
+//! Closing the Touge window while a song plays only hides it; it is freed once the music stops.
 
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -21,7 +21,7 @@ use tauri_plugin_opener::OpenerExt;
 const LABEL: &str = "music-";
 static NUMBER: AtomicU64 = AtomicU64::new(0);
 /// `amrit/ui_worker.py` finds the player by this window title.
-const TITLE: &str = "Akshaya Music";
+const TITLE: &str = "Touge Music";
 const HOME: &str = "https://open.spotify.com/";
 /// Pages Spotify's sign-in goes through. Any other link opens in the normal browser.
 const SIGN_IN: &[&str] = &["accounts.google.com", "appleid.apple.com", "www.facebook.com", "m.facebook.com"];
@@ -115,7 +115,7 @@ fn build(app: &AppHandle, panel: &WebviewWindow, url: Url) -> tauri::Result<Webv
         .build()
 }
 
-/// Lay the player over this part of the Akshaya page (CSS pixels), making it if needed.
+/// Lay the player over this part of the Touge page (CSS pixels), making it if needed.
 /// Async: a window made in a plain command blocks WebView2 on Windows.
 #[tauri::command]
 pub async fn music_place(app: AppHandle, window: WebviewWindow, x: f64, y: f64, w: f64, h: f64) -> Result<(), String> {
@@ -196,7 +196,7 @@ async fn playing(w: &WebviewWindow) -> bool {
     sent.is_ok() && matches!(tokio::time::timeout(Duration::from_secs(2), rx).await, Ok(Ok(true)))
 }
 
-/// The Akshaya window was asked to close: true when it should only hide, because a song plays.
+/// The Touge window was asked to close: true when it should only hide, because a song plays.
 /// `music_loop` keeps the answer fresh.
 pub fn keep_open(app: &AppHandle) -> bool {
     window(app).is_some() && PLAYING.load(Ordering::Relaxed)

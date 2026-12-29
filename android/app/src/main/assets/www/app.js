@@ -24,9 +24,9 @@ const ERRORS = {
   banned: "Too many failed tries. The laptop blocks this phone for 10 minutes.",
   not_allowed: "The laptop does not allow that from a phone.",
   bad_host: "Refused: that address is not a Tailscale address.",
-  bad_code_text: "That is not an Akshaya pairing link.",
-  pair_refused: "The code is wrong or has expired. Run “akshaya phone app” again.",
-  too_many_devices: "Too many phones are paired. On the laptop run “akshaya phone revoke <id>”.",
+  bad_code_text: "That is not an Touge pairing link.",
+  pair_refused: "The code is wrong or has expired. Run “touge phone app” again.",
+  too_many_devices: "Too many phones are paired. On the laptop run “touge phone revoke <id>”.",
   bad_reply: "The laptop sent an answer the app could not read.",
   scanner: "The scanner is not available. Paste the link instead.",
   timeout: "The laptop took too long to answer.",
@@ -104,7 +104,7 @@ async function ask(method, params = {}, timeoutMs = 60000) {
   const error = await c.promise;
   if (error) throw Object.assign(new Error(explain(error)), { code: error });
   if (!last) throw new Error("The laptop sent no answer.");
-  if (last.type === "error") throw new Error(last.message || "Akshaya reported an error.");
+  if (last.type === "error") throw new Error(last.message || "Touge reported an error.");
   return last;
 }
 
@@ -404,7 +404,7 @@ async function answer(method, params) {
   current = stream(method, params, (m) => {
     if (m.type === "chunk") text += m.text || "";
     else if (m.type === "done") { finished = true; stopped = !!m.stopped; text = m.text || text; }
-    else if (m.type === "error") failed = m.message || "Akshaya reported an error.";
+    else if (m.type === "error") failed = m.message || "Touge reported an error.";
     else return;
     if (!painting) { painting = true; requestAnimationFrame(paint); }
   });

@@ -2,7 +2,7 @@
 name = "amrit-desktop"
 version = "0.1.0"
 edition = "2021"
-description = "Akshaya's desktop app (Tauri). Talks to the Python daemon; the daemon token stays in Rust."
+description = "Touge's desktop app (Tauri). Talks to the Python daemon; the daemon token stays in Rust."
 authors = ["Amrit"]
 
 [build-dependencies]

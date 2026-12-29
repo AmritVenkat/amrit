@@ -45,7 +45,7 @@ _BULLET = re.compile(r"^([-*+] (?:\[.\] )?)(.*?)(?:(?:^|\s+)\^([fs]\d+))?\s*$")
 _STAMP = re.compile(r"^\*\*[^*]*\*\*\s*")
 _lock = threading.Lock()
 NOT_CONNECTED = ("Obsidian is not connected, so I did nothing. Connect it first: "
-                 "akshaya obsidian connect")
+                 "touge obsidian connect")
 
 
 # ---- the connection --------------------------------------------------------

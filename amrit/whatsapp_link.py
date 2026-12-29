@@ -2,9 +2,9 @@
 
 For testing it uses wacli (github.com/openclaw/wacli), an unofficial WhatsApp Web client. That
 breaks WhatsApp's terms and can get the scanned number restricted or banned, so it is never set
-up by itself: the user runs `akshaya whatsapp link`, reads the warning and scans the QR code.
+up by itself: the user runs `touge whatsapp link`, reads the warning and scans the QR code.
 
-Kept replaceable: the rest of Akshaya only knows `ready`, `linked`, `link`, `sync`, `messages`
+Kept replaceable: the rest of Touge only knows `ready`, `linked`, `link`, `sync`, `messages`
 and `unlink`, and the rows `messages` yields. Another connection needs just these.
 
 Nothing here can send: `_run` takes only the commands in `ALLOWED`.
@@ -29,9 +29,9 @@ WARNING = """This links a WhatsApp number to an unofficial tool (wacli), for tes
 
   - It breaks WhatsApp's rules. WhatsApp can restrict or ban the number you scan with.
     A spare number is safer than your main one.
-  - It only reads: Akshaya can't send, delete or mark anything through it.
+  - It only reads: Touge can't send, delete or mark anything through it.
   - Your chats are stored on this laptop, not encrypted, in your own user folder.
-  - To stop: akshaya whatsapp unlink  (or WhatsApp on the phone, Linked devices)."""
+  - To stop: touge whatsapp unlink  (or WhatsApp on the phone, Linked devices)."""
 
 
 class LinkError(Exception):

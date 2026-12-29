@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The Akshaya window and the quick-note box: core events only. Daemon access goes through the app's own allow-listed commands.",
+  "description": "The Touge window and the quick-note box: core events only. Daemon access goes through the app's own allow-listed commands.",
   "windows": ["panel", "note"],
   "permissions": ["core:default"]
 }

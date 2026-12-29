@@ -1,6 +1,6 @@
-"""Akshaya looks at the screen, when asked: "what's on my screen", "explain this error".
+"""Touge looks at the screen, when asked: "what's on my screen", "explain this error".
 
-It reads the text of the window in use (the one behind Akshaya's own) with Windows' OCR, plus
+It reads the text of the window in use (the one behind Touge's own) with Windows' OCR, plus
 the names of the other open windows, and the local model answers. Pictures without text are not
 understood. The text is private: never sent to a cloud model, logged or stored, and the reply
 stays off Telegram. Off until the user turns it on at the laptop ("turn on screen reading").
@@ -27,7 +27,7 @@ _ON = re.compile(r"\b(?:turn|switch) on (?:the )?screen ?(?:reading|reader|view|
 _OFF = re.compile(r"\b(?:turn|switch) off (?:the )?screen ?(?:reading|reader|view|access|vision)\b|"
                   r"\b(?:disable|stop) (?:the )?(?:screen ?(?:reading|reader|access|vision)|reading my screen)\b|"
                   r"\b(?:turn|switch) (?:the )?screen ?(?:reading|reader|vision) off\b", re.I)
-# other parts of Akshaya own these: the screen as a thing, or a deck action
+# other parts of Touge own these: the screen as a thing, or a deck action
 _NOT = re.compile(r"\b(?:screen ?(?:shot|time|off)|lock (?:my|the) screen|turn off (?:my|the) screen|"
                   r"brightness|open|play|send|type|click|press)\b", re.I)
 

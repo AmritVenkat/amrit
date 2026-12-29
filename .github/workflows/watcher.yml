@@ -1,4 +1,4 @@
-name: Akshaya cloud watcher
+name: Touge cloud watcher
 
 on:
   schedule:

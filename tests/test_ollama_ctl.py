@@ -62,7 +62,7 @@ def test_sign_in_plays_the_opening_first_unless_turned_off(monkeypatch):
         order.clear()
         monkeypatch.setattr(cli.config, "load", lambda on=on: SimpleNamespace(startup_intro=on))
         assert cli.start_cmd(False, a.qt, a.tray, a.intro) == 0 and order == want
-        # `akshaya start` plays it too
+        # `touge start` plays it too
         order.clear()
         assert cli.start_cmd(False) == 0
         assert order == ([{"hidden": False, "intro": True}, "daemon"] if on else ["daemon", {"hidden": False}])

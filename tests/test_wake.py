@@ -77,7 +77,7 @@ def test_a_command_already_over_when_the_name_is_recognised_is_kept():
 
 
 def name_only(said="name", answers=True):
-    """An ear whose owner says only the name; `talk` is Akshaya's own voice."""
+    """An ear whose owner says only the name; `talk` is Touge's own voice."""
     got = SimpleNamespace(requests=[], asked=0, talk=False, key=False, listens=0, quiet=0, paused=0)
 
     def on_pause(blocks):
@@ -172,8 +172,10 @@ def test_two_claps_open_the_ear_for_a_request():
 
 
 @pytest.mark.parametrize("text,called", [
-    ("Akshaya, play", True), ("Oxha place a song", True), ("A chia what time", True),
-    ("Ashier what time is it", True), ("Can I have it", False), ("What time is it", False),
+    ("Touge, play", True), ("Tolget place a song", True), ("To gay what time", True),
+    ("Hey tokay what time is it", True), ("To get play a song", True), ("Togging", True),
+    ("Can I have it", False), ("What time is it", False), ("Today is good", False),
+    ("Together we can", False), ("To go home", False), ("Two games", False), ("Toggle it", False),
     ("So permit me", False), ("", False),
 ])
 def test_rough_words_that_can_be_the_name(text, called):
@@ -184,8 +186,8 @@ def test_bad_spellings_from_an_early_recording_are_not_listened_for(monkeypatch)
     seen = []
     monkeypatch.setattr(wake, "usable_spellings", lambda s: seen.extend(s) or (_ for _ in ()).throw(OSError()))
     with pytest.raises(OSError):
-        wake.Spotter(["▁CAN ▁I", "▁CHA N CE", "▁SO ▁PER M IT", "▁O X IA"])
-    assert seen == [*wake.SPELLINGS, "▁O X IA"]
+        wake.Spotter(["▁CAN ▁I", "▁CHA N CE", "▁TO ▁GET", "▁O X IA", "▁TO K E Y"])
+    assert seen == [*wake.SPELLINGS, "▁TO K E Y"]
 
 
 def test_a_request_is_cut_at_the_limit():
@@ -248,14 +250,18 @@ def test_bluetooth_headset_is_not_held_open():
 # ---- words and voices -----------------------------------------------------------
 
 @pytest.mark.parametrize("raw,rest,there", [
-    ("Akshaya, what time is it?", "what time is it?", True),
-    ("Hey Akshaya play a song", "play a song", True),
-    ("Xia, what time is it?", "what time is it?", True),
-    ("Ok Shaya, stop.", "stop.", True),
-    ("Akshaya.", "", True),
+    ("Touge, what time is it?", "what time is it?", True),
+    ("Hey Touge play a song", "play a song", True),
+    ("Toge, what time is it?", "what time is it?", True),
+    ("Ok to gay, stop.", "stop.", True),
+    ("To get, play a song.", "play a song.", True), ("To get.", "", True),
+    ("Hey tokay what is on", "what is on", True),
+    ("Touge.", "", True),
     ("What time is it?", "What time is it?", False),
     ("Open my downloads", "Open my downloads", False),
-    ("Ask Asha about it", "Ask Asha about it", False),
+    ("To get marks I need notes", "To get marks I need notes", False),
+    ("Together, we can", "Together, we can", False), ("Today, please", "Today, please", False),
+    ("Add tokens", "Add tokens", False), ("Ask Asha about it", "Ask Asha about it", False),
     ("", "", False),
 ])
 def test_strip_name(raw, rest, there):
@@ -263,18 +269,17 @@ def test_strip_name(raw, rest, there):
 
 
 def test_talk_from_just_before_the_name_is_dropped():
-    said = "The arithmetic mean. Akshaya, play some music."
+    said = "The arithmetic mean. Touge, play some music."
     assert wake.strip_name(said, anywhere=True) == ("play some music.", True)
     assert wake.strip_name(said) == (said, False)       # talk key: every word is meant
-    assert live.tidy("MEAN ORTH OXIA PLAY A", called=True) == "Akshaya, play a"
-    assert wake.strip_name("Actually, stop.", anywhere=True) == ("stop.", True)
-    assert wake.strip_name("What is it, actually?", anywhere=True)[1] is False
+    assert live.tidy("MEAN ORTH TO GAY PLAY A", called=True) == "Touge, play a"
+    assert wake.strip_name("I have to get, um, milk", anywhere=True)[1] is False
 
 
 def test_own_spellings_leave_out_common_words():
-    heard = ["▁AND ▁ACTUALLY ▁A H", "▁AND ▁O X IA ▁AND", "▁A U X IA", "▁THE", "", "▁O X IA",
-             "▁A U CTION", "▁I ' LL ▁C HE ER"]
-    assert wake.own_spellings(heard) == ["▁O X IA", "▁A U X IA"]
+    heard = ["▁AND ▁TO ▁GET", "▁AND ▁TO E ▁GA Y ▁AND", "▁TO L GE T", "▁THE", "", "▁TO E ▁GA Y",
+             "▁TO DAY", "▁TO GE THER", "▁O X IA"]
+    assert wake.own_spellings(heard) == ["▁TO E ▁GA Y", "▁TO L GE T"]
 
 
 def test_voiceprint_threshold_and_file():
@@ -303,7 +308,7 @@ class Voice:
 class Recognizer:
     """Hears one more word with every block of sound."""
 
-    WORDS = "AND OXIA WHAT IS THE PLAN".split()
+    WORDS = "AND TOGAY WHAT IS THE PLAN".split()
 
     def __init__(self):
         self.loads, self.error = 0, None
@@ -338,7 +343,7 @@ def hands(fakes, monkeypatch):  # noqa: F811
         return real(audio, **kw)
 
     fakes.whisper.transcribe = transcribe
-    fakes.whisper.text = "Akshaya, what is the plan?"
+    fakes.whisper.text = "Touge, what is the plan?"
     f = SimpleNamespace(voice=Voice(), cb=None, opened=0, closed=0, spotter=FakeSpotter(),
                         extra=None, fakes=fakes)
 
@@ -407,7 +412,7 @@ def test_my_voice_gets_an_answer(hands):
         assert states[0] == "wake" and states[1:3] == ["listening", "thinking"]
         assert next(m for m in seen if m["type"] == "transcript")["text"] == "What is the plan?"
         assert "chunk" not in states and states[-1] == "done"
-        assert hands.fakes.whisper.words == ["Akshaya"]
+        assert hands.fakes.whisper.words == ["Touge"]
         assert hands.fakes.speaker.said
         inputs = d.log.query(limit=50)
         assert [e["trigger"] for e in inputs if e["type"] == "user_input"] == ["voice"]
@@ -422,10 +427,10 @@ def test_words_show_while_speaking_then_the_better_text(hands):
         seen = await one_turn(hands, *ASK)
         kinds = [m["type"] for m in seen]
         shown = [m["text"] for m in seen if m["type"] == "partial"]
-        assert shown[0] == "Akshaya" and "Akshaya, what is the" in shown
+        assert shown[0] == "Touge" and "Touge, what is the" in shown
         assert max(i for i, k in enumerate(kinds) if k == "partial") < kinds.index("transcript")
         logged = " ".join(e["summary"] for e in d.log.query(limit=100))
-        assert "Akshaya, what is the" not in logged     # rough text is only shown
+        assert "Touge, what is the" not in logged     # rough text is only shown
 
     run(hands.fakes, fn)
 
@@ -445,7 +450,7 @@ def test_words_show_while_the_key_is_held(hands, monkeypatch):
             await asyncio.sleep(0.01)
         await client.call("voice_start")
         await asyncio.wait_for(task, 5)
-        assert seen[-1]["text"].startswith("Akshaya")
+        assert seen[-1]["text"].startswith("Touge")
         await client.call("voice_cancel")
         assert d.voice.live._q is None
 
@@ -464,8 +469,8 @@ def test_a_turn_works_without_live_text(hands):
 
 
 @pytest.mark.parametrize("raw,shown", [
-    ("AND OXIA PLAY A SONG", "Akshaya, play a song"), ("AND", ""), ("", ""),
-    ("OXIA", "Akshaya"), ("ACTUALLY I MEAN IT", "Actually I mean it"),
+    ("AND TO GAY PLAY A SONG", "Touge, play a song"), ("AND", ""), ("", ""),
+    ("TOKAY", "Touge"), ("TODAY I MEAN IT", "Today I mean it"),
     ("ANDROID IS OPEN", "Android is open"),
 ])
 def test_tidy(raw, shown):
@@ -486,7 +491,7 @@ def test_another_voice_is_ignored_before_any_text_is_made(hands):
 
 
 def test_only_the_name_asks_nothing(hands):
-    hands.fakes.whisper.text = "Akshaya."
+    hands.fakes.whisper.text = "Touge."
 
     async def fn(d):
         await client.call("wake_set", {"on": True})
@@ -499,7 +504,7 @@ def test_only_the_name_asks_nothing(hands):
     run(hands.fakes, fn)
 
 
-CALL = ((SOFT, 20), (NAME, 2), (SOFT, 40))       # "Akshaya." and then she is waited for
+CALL = ((SOFT, 20), (NAME, 2), (SOFT, 40))       # "Touge." and then she is waited for
 
 
 def test_calling_her_gets_a_yes_and_then_the_request_is_answered(hands):
@@ -633,7 +638,7 @@ def test_the_animation_hears_how_loud_i_am_and_when_she_speaks(hands):
     run(hands.fakes, fn)
 
 
-def test_ignored_while_akshaya_speaks_or_the_key_is_held(hands):
+def test_ignored_while_touge_speaks_or_the_key_is_held(hands):
     async def fn(d):
         await client.call("wake_set", {"on": True})
         assert not d.wake._busy()
@@ -758,7 +763,7 @@ def teach(hands, monkeypatch):
     turn = iter(range(1000))
     monkeypatch.setattr(wake, "load_speaker_model", lambda: SimpleNamespace(
         embed=lambda a: hands.vectors[next(turn) % len(hands.vectors)]))
-    monkeypatch.setattr(wake, "heard_as", lambda clips: ["▁AND ▁O X IA"] * len(clips))
+    monkeypatch.setattr(wake, "heard_as", lambda clips: ["▁AND ▁TO E ▁GA Y"] * len(clips))
     real_open = wake.open_ear
 
     def open_ear(cb):
@@ -793,7 +798,7 @@ def test_teaching_the_voice_switches_hands_free_on_for_good(teach):
         # by step: the fake microphone can be caught mid-word, and then a line is asked for again
         asked = {m["step"]: m["say"] for m in said if m["type"] == "enroll" and m["say"]}
         assert list(asked.values()) == list(wake.ENROLL_LINES)
-        assert wake.load_voiceprint()["spellings"] == ["▁O X IA"]
+        assert wake.load_voiceprint()["spellings"] == ["▁TO E ▁GA Y"]
         assert config.load().wake_enabled           # so it is on again after a restart
         assert teach.closed >= 1 and not list(config.home().rglob("*.wav"))
         out = []
@@ -831,7 +836,7 @@ def test_the_stop_switch_stays_off_after_teaching(teach):
 def test_command_line_teaching(teach, monkeypatch, capsys):
     async def fake(method, params=None):
         assert method == "wake_enroll"
-        yield {"type": "enroll", "step": 1, "of": 8, "say": "Akshaya", "again": "Too quiet."}
+        yield {"type": "enroll", "step": 1, "of": 8, "say": "Touge", "again": "Too quiet."}
         yield {"type": "enrolled", "on": True}
 
     monkeypatch.setattr(client, "stream", fake)

@@ -1,8 +1,8 @@
-"""The robot's menu: a HUD ring of buttons that fans out around Akshaya (no dropdown list).
+"""The robot's menu: a HUD ring of buttons that fans out around Touge (no dropdown list).
 
 Main actions sit on an outer arc, quick toggles on a short inner arc, both facing the
 middle of the screen so they never fall off an edge. A slowly turning web and
-tick marks sit behind them. Buttons fly out from Akshaya one after another (30 ms apart,
+tick marks sit behind them. Buttons fly out from Touge one after another (30 ms apart,
 a short overshoot), the hovered one grows and its name shows in the readout above the
 ring. Arrow keys / Tab move, Enter runs, Esc or a click outside closes. With Windows
 animations off, it appears at once and nothing turns.
@@ -116,7 +116,7 @@ class RadialMenu(QWidget):
         # soft dark disc so the ring reads on any wallpaper
         disc = QPainterPath()
         disc.addEllipse(c, R_OUT + 34, R_OUT + 34)
-        disc.addEllipse(c, 64, 64)            # leave Akshaya himself uncovered
+        disc.addEllipse(c, 64, 64)            # leave Touge himself uncovered
         disc.setFillRule(Qt.OddEvenFill)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(0, 0, 0, int(110 * ring)))
@@ -144,7 +144,7 @@ class RadialMenu(QWidget):
                   int(210 * 16), int(80 * 16 * ring))
         p.restore()
 
-        # a web spun round Akshaya: spokes out to the buttons and a spiral between them
+        # a web spun round Touge: spokes out to the buttons and a spiral between them
         p.save()
         p.translate(c)
         p.rotate(-spin * 0.4)
@@ -161,7 +161,7 @@ class RadialMenu(QWidget):
             p.drawPolyline(QPolygonF(poly + poly[:1]))
         p.restore()
 
-        # links from Akshaya to each button
+        # links from Touge to each button
         for i, pt in enumerate(self.pos_):
             t = _back(self._progress(i))
             q = QPointF(c.x() + (pt.x() - c.x()) * t, c.y() + (pt.y() - c.y()) * t)
@@ -203,7 +203,7 @@ class RadialMenu(QWidget):
                 p.drawText(QRectF(b.x() - 8, b.y() - 8, 16, 16), Qt.AlignCenter, it.hint[:2])
         p.setOpacity(fade)
 
-        # readout: the hovered button's name (and hint), or Akshaya's status
+        # readout: the hovered button's name (and hint), or Touge's status
         if self.hover >= 0:
             it = self.items[self.hover]
             text = it.label.upper()

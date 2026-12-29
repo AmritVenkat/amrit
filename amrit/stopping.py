@@ -1,6 +1,6 @@
 """Ending an answer early: the user's Stop, and an answer that has started to repeat itself.
 
-A stop only ever lands while Akshaya is waiting for a model or a web search, never in the middle
+A stop only ever lands while Touge is waiting for a model or a web search, never in the middle
 of something it is doing (sending, filing, adding a card): those finish and are reported.
 """
 

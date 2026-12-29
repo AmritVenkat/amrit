@@ -1,4 +1,4 @@
-# Akshaya architecture
+# Touge architecture
 
 One background **daemon** owns all state. Everything you touch (CLI, robot, voice, phone)
 is a thin client that talks to it over `127.0.0.1` with a per-start token.
@@ -6,7 +6,7 @@ is a thin client that talks to it over `127.0.0.1` with a per-start token.
 ```mermaid
 flowchart LR
     subgraph Clients
-        CLI["akshaya CLI<br/>cli.py · cli_connectors.py · cli_robot.py"]
+        CLI["touge CLI<br/>cli.py · cli_connectors.py · cli_robot.py"]
         Robot["Floating robot<br/>robot/app.py · robot/face.py"]
         Voice["Push-to-talk<br/>voice.py (faster-whisper, local)"]
         Phone["Phone<br/>ntfy push + Yes/No buttons"]
@@ -68,7 +68,7 @@ flowchart LR
 | Secrets never touch disk, logs or prompts | `keys.py` (keyring), `redact.py` before every log/store |
 | Untrusted text (mail, files, web, repos) is data, not instructions | wrapped in escaped `<data>` blocks in `agent.py` / `scout.py` |
 | File and mail content stays local | `private` route (Ollama) unless `[files] allow_cloud_snippets` |
-| Every step is visible | `events.py` → `akshaya watch`, `akshaya log`, robot moods |
+| Every step is visible | `events.py` → `touge watch`, `touge log`, robot moods |
 
 ## Code map (from graphify)
 

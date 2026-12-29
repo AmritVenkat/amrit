@@ -1,6 +1,6 @@
-# Akshaya for Android
+# Touge for Android
 
-The phone app for Akshaya. It talks to the Akshaya daemon on your laptop over Tailscale, following
+The phone app for Touge. It talks to the Touge daemon on your laptop over Tailscale, following
 [docs/PHONE_APP.md](../docs/PHONE_APP.md). Built by Amrit.
 
 ## Build
@@ -49,7 +49,7 @@ keyPassword=YOUR_PASSWORD
 1. Copy `app\build\outputs\apk\release\app-release.apk` to the phone (USB or Drive).
 2. Open it on the phone and allow "Install unknown apps" for the app you opened it with.
 3. Turn on Tailscale on the phone and the laptop.
-4. On the laptop run `akshaya phone app`, then scan the QR code in the app.
+4. On the laptop run `touge phone app`, then scan the QR code in the app.
 
 ## Control deck (1.1)
 
@@ -64,7 +64,7 @@ full-screen modes, left with **Exit** or Back:
 - **Screen**: the laptop's screen, about 1 frame a second, pinch or double tap to zoom. Since 1.4,
   **Turn on screen view** (here or on the Deck row) asks for your fingerprint, face or phone PIN /
   pattern, then keeps it on for 30 minutes; **Turn off** ends it at once. The phone needs a screen
-  lock. `akshaya deck screen on` on the laptop still works.
+  lock. `touge deck screen on` on the laptop still works.
 
 ## Skills (1.5)
 

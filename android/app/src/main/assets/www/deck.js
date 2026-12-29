@@ -299,7 +299,7 @@ function footText(c) {
 function claudeRows(c, rows) {
   if (!c.hooks) {
     const p = el("p", "muted", "Claude Code isn't connected yet — on the laptop run: ");
-    p.append(el("code", "", "akshaya hook install"));
+    p.append(el("code", "", "touge hook install"));
     return [p];
   }
   return rows.length ? rows.map(sessionRow) : [el("p", "muted", "No sessions in the last 12 hours.")];

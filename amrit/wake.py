@@ -1,4 +1,4 @@
-"""Hands-free voice: say "Akshaya" and talk, no key held. Off until `akshaya wake on`.
+"""Hands-free voice: say "Touge" and talk, no key held. Off until `touge wake on`.
 
 Everything here stays on this laptop:
 
@@ -29,7 +29,6 @@ import tempfile
 import threading
 import time
 import urllib.request
-from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Callable
 
@@ -53,13 +52,16 @@ STALL_S = 5.0                      # no sound data for this long: reopen the mic
 RETRY_S = 15.0
 HEARTBEAT_S = 20
 NEED_PACKAGE = 'Saying my name needs an extra package: pip install -e ".[voice]"'
-NEED_MODELS = "The wake word files aren't on this laptop yet. Run: akshaya wake setup"
+NEED_MODELS = "The wake word files aren't on this laptop yet. Run: touge wake setup"
 NEED_VOICE = "I don't know your voice yet. Click the robot and choose Teach my voice."
 
-# What the spotter's English model writes down when it hears "Akshaya" (found by measuring,
-# see docs/WAKE_WORD.md). The user's own spellings from `akshaya wake enroll` are added.
-SPELLINGS = ("▁O X IA", "▁O X Y A", "▁O X HA", "▁A U X IA", "▁ X IA", "▁A X IA", "▁A CH IA",
-             "▁A ▁CHI A", "▁A K SH A Y A", "▁A K SH IA", "▁A CK SH IA", "▁O CK SH A")
+# What the spotter's English model writes down when it hears "Touge", said the Japanese way
+# ("toh-geh") or as "toh-gay" (found by measuring, see docs/WAKE_WORD.md). The user's own
+# spellings from `touge wake enroll` are added. Left out on purpose: "TO O K ING" and "TO GET",
+# which ordinary talk is full of.
+SPELLINGS = ("▁TO ▁GA Y", "▁TO E ▁GA Y", "▁TO L ▁GA Y", "▁TO O ▁GA Y", "▁TWO ▁GA Y", "▁T I LL ▁GA Y",
+             "▁TO G A Y", "▁TO L G A Y", "▁TO K A Y", "▁TO K Y", "▁TO G E", "▁TO G E Y", "▁TO ▁GE",
+             "▁TO L GE", "▁TO L GE T", "▁TO O GE T", "▁TO G G ING", "▁JO GE")
 KEYWORD_SCORE, KEYWORD_THRESHOLD = 1.5, 0.1
 MATCH_DEFAULT, MATCH_MIN, MATCH_MAX = 0.45, 0.40, 0.60
 # The name alone is half a second of sound and scores lower. Passing only earns a "Yes?": the
@@ -222,7 +224,7 @@ class Spotter:
         fd, name = tempfile.mkstemp(suffix=".txt")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write("\n".join(f"{w} @akshaya" for w in words) + "\n")
+                f.write("\n".join(f"{w} @touge" for w in words) + "\n")
             self._kws = sherpa_onnx.KeywordSpotter(
                 keywords_file=name, keywords_score=KEYWORD_SCORE,
                 keywords_threshold=KEYWORD_THRESHOLD, **transducer_files())
@@ -318,47 +320,58 @@ def voiced(audio):
 
 _PIECE = re.compile(r"[a-z']+")
 _CALL = {"hey", "hi", "ok", "okay", "hello", "and"}
-_SPLIT = {"ok", "oak", "ak", "ax", "ox", "uk"}      # "ok shaya"
-_NAME = "akshaya"
+# "Touge" the way Whisper and the live words write it: "Toge", "To gay", "Tokay", "Tolgay"
+_NAME = re.compile(r"(?:t(?:ou|oo|oe|oh|ow|wo|o|ill?)|jo)l?(?:g(?:ay|eh|ey|ee|e|a)h?|k(?:ay|ey|y))")
+_FIRST = {"to", "two", "too", "toe", "toh", "tow", "tol", "til", "till"}
+_SECOND = {"gay", "gey", "geh", "ge"}
 
 
-def _like_name(word: str) -> bool:
-    return (word in {"oxia", "oxya", "auxia", "xia", "actually", "akshay", "oxea"}
-            or SequenceMatcher(None, word, _NAME).ratio() >= 0.6)
+def _name_at(words: list, i: int) -> int:
+    """How many words from here on are the name: 2 ("to gay"), 1 ("touge") or 0."""
+    if i + 1 < len(words) and words[i].group() in _FIRST and words[i + 1].group() in _SECOND:
+        return 2
+    return int(bool(_NAME.fullmatch(words[i].group())))
 
 
 def strip_name(text: str, anywhere: bool = False) -> tuple[str, bool]:
-    """("Akshaya, play a song", ...) -> ("play a song", True). The flag: was the name there.
+    """("Touge, play a song", ...) -> ("play a song", True). The flag: was the name there.
     `anywhere`: hands-free sound can start with the end of other talk, which is dropped too."""
     words = list(_PIECE.finditer(text.lower()))
-    if anywhere:
-        for w in words:
-            if w.group() != "actually" and _like_name(w.group()):
-                return text[w.end():].lstrip(" ,.!?;:-…"), True
-    for start in range(min(3, len(words))):
-        if any(w.group() not in _CALL for w in words[:start]):
+    for i, w in enumerate(words):
+        called = all(x.group() in _CALL for x in words[:i])
+        if not (called or anywhere):
             break
-        for n in (2, 1):       # "ok shaya" before "ok"
-            part = words[start:start + n]
-            if n == 2 and part[0].group() not in _SPLIT:
-                continue
-            if len(part) == n and _like_name("".join(w.group() for w in part)):
-                return text[part[-1].end():].lstrip(" ,.!?;:-…"), True
+        n = _name_at(words, i)
+        # "To get, play a song": the name again, but only first and set apart from the rest
+        if (not n and called and [x.group() for x in words[i:i + 2]] == ["to", "get"]
+                and re.match(r"\s*(?:[,.!?;:]|$)", text[words[i + 1].end():])):
+            n = 2
+        if n:
+            return text[words[i + n - 1].end():].lstrip(" ,.!?;:-…"), True
     return text, False
 
 
-_ROUGH_NAME = re.compile(r"(?:(?:hey|ok|okay|hi) )?(?:[aou]\w{0,2} ?)?(?:x|ksh|cksh|sh|ch)\w{0,4}[aer]\b")
+_ROUGH_NAME = re.compile(r"(?:(?:hey|ok|okay|hi|and) )?"
+                         r"(?:(?:to[leo]?|two|till?) ?(?:get|gay|gey|geh|ge|ga)|to(?:kay|ky|gging)|joge)\b ?")
+
+
+def strip_rough(live_text: str) -> tuple[str, bool]:
+    """Like strip_name for the rough live words, which begin with something like the name
+    ("to get play a song", "tolget"). Only for sound in which the spotter heard the name."""
+    rest, named = strip_name(live_text, anywhere=True)
+    if not named and (m := _ROUGH_NAME.match(live_text.lower())):
+        return live_text[m.end():], True
+    return rest, named
 
 
 def sounds_called(live_text: str) -> bool:
-    """Do the rough live words begin with something like the name ("Oxha", "A chia")?"""
-    text = live_text.lower()
-    return strip_name(text)[1] or bool(_ROUGH_NAME.match(text))
+    """Do the rough live words begin with something like the name?"""
+    return strip_name(live_text)[1] or bool(_ROUGH_NAME.match(live_text.lower()))
 
 
 def own_spellings(heard: list[str]) -> list[str]:
-    """Spellings from enrolment that are safe to listen for: 2 to 7 pieces ending like the name,
-    and not a common word that ordinary talk is full of ("auction", "I'll cheer")."""
+    """Spellings from enrolment that are safe to listen for: 2 to 7 pieces that sound like the
+    name, and not common words that ordinary talk is full of ("to get", "today")."""
     out = []
     for h in heard:
         pieces = h.split()
@@ -366,9 +379,8 @@ def own_spellings(heard: list[str]) -> list[str]:
             pieces = pieces[1:]
         while pieces and pieces[-1] == "▁AND":
             pieces = pieces[:-1]
-        if (2 <= len(pieces) <= 7 and len("".join(pieces).replace("▁", "")) >= 4
-                and re.search(r"(X|SH|CH|S|C|K).*AH?$", "".join(pieces))
-                and not any(len(p) > 5 for p in pieces)):
+        word = "".join(pieces).replace("▁", "").lower()
+        if 2 <= len(pieces) <= 7 and (_NAME.fullmatch(word) or word in ("tolget", "tooget")):
             out.append(" ".join(pieces))
     return list(dict.fromkeys(out))
 
@@ -387,8 +399,8 @@ def make_voiceprint(vectors: list) -> tuple:
 
 
 # What the user reads out once. The bare names also teach the spotter how they say it.
-ENROLL_LINES = ("Akshaya",) * 4 + ("Akshaya, what is on today?", "Akshaya, play some music.",
-                                   "Akshaya, open my downloads.", "Akshaya, remind me tonight.")
+ENROLL_LINES = ("Touge",) * 4 + ("Touge, what is on today?", "Touge, play some music.",
+                                   "Touge, open my downloads.", "Touge, remind me tonight.")
 ENROLL_NAMES = 4
 ENROLL_WAIT = 100                  # blocks to wait for the user to start a line
 ENROLL_MAX = 60                    # a line is at most 6 s
@@ -592,7 +604,7 @@ class Ear:
     def step(self, block) -> None:
         if self._hold and not self._resume():
             return
-        if self._busy():        # push-to-talk, an answer under way, or Akshaya is speaking
+        if self._busy():        # push-to-talk, an answer under way, or Touge is speaking
             if self._ring or self._request is not None:
                 self._forget()
                 self._claps.reset()
@@ -741,8 +753,8 @@ class WakeService:
                 config.set_flag("wake", "enabled", on)
                 self.cfg.wake_enabled = on
             if was != on:
-                self._emit("system", 'listening for "Akshaya"' if on
-                           else 'stopped listening for "Akshaya"', trigger=by,
+                self._emit("system", 'listening for "Touge"' if on
+                           else 'stopped listening for "Touge"', trigger=by,
                            wake="on" if on else "off")
         self._tell(self.state())
         return self.state()
@@ -850,7 +862,7 @@ class WakeService:
         score = self._score(audio) if self.cfg.wake_only_my_voice else 1.0
         if self.cfg.wake_only_my_voice and score < self.print["threshold"]:
             return score, None          # no text is ever made of another voice
-        return score, self.voice.text_of_clip(audio, "Akshaya")
+        return score, self.voice.text_of_clip(audio, "Touge")
 
     def _paused(self, blocks: list) -> str:
         """Silence after the name: the live words tell whether more than the name was said."""
@@ -859,7 +871,7 @@ class WakeService:
             return ""
         if not text:                # the model is still loading, or found no words
             return "later"
-        if text != "Akshaya":
+        if text != "Touge":
             return "request"
         try:        # a stranger gets no answer; a doubtful short clip just waits for the request
             mine = (not self.cfg.wake_only_my_voice
@@ -955,7 +967,7 @@ class WakeService:
             return cleanup(rest)
 
         self._empty = self._unnamed = False
-        await self.voice.answer_clip(audio, self._send, text_of, hotwords="Akshaya", raw=raw)
+        await self.voice.answer_clip(audio, self._send, text_of, hotwords="Touge", raw=raw)
         if self._unnamed:
             self._emit("system", "thought I heard my name, but it wasn't: ignored", trigger="voice")
             self._tell({"type": "voice", "state": "idle"})

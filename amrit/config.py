@@ -1,6 +1,6 @@
 """Paths and settings.
 
-Akshaya keeps its runtime data (logs, database, config) in ~/.amrit so it never
+Touge keeps its runtime data (logs, database, config) in ~/.amrit so it never
 mixes with the source code. Set AMRIT_HOME to use another folder (tests do).
 """
 
@@ -13,9 +13,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_CONFIG = """\
-# Akshaya settings. Edit freely; restart the daemon after changes:
-#   akshaya daemon stop && akshaya daemon start
-# API keys never go in this file. They live in the OS keyring (akshaya keys, Phase 2).
+# Touge settings. Edit freely; restart the daemon after changes:
+#   touge daemon stop && touge daemon start
+# API keys never go in this file. They live in the OS keyring (touge keys, Phase 2).
 
 [models]
 ollama_url = "http://127.0.0.1:11434"
@@ -43,11 +43,11 @@ groq = 400000
 gemini = 1000000
 
 [privacy]
-# true = everything stays on the local model. Toggle at runtime: akshaya privacy on|off
+# true = everything stays on the local model. Toggle at runtime: touge privacy on|off
 mode = false
 
 [files]
-# Folders Akshaya may read. Secrets (.ssh, .env, keys, browser profiles) are always skipped.
+# Folders Touge may read. Secrets (.ssh, .env, keys, browser profiles) are always skipped.
 roots = ["~/Projects", "~/dev", "~/Documents", "~/Downloads", "~/Desktop",
          "~/OneDrive/Documents", "~/OneDrive/Desktop"]
 # Also treat git repos sitting directly in your home folder (like ~/Buddy) as projects.
@@ -94,7 +94,7 @@ night_end = 7
 enabled = true
 hotkey = "right_ctrl"
 # Read answers out loud with the built-in Windows voice. rate is -10 (slow) to 10;
-# voice_name is part of an installed voice's name, e.g. "Zira" (akshaya voice voices)
+# voice_name is part of an installed voice's name, e.g. "Zira" (touge voice voices)
 speak = true
 rate = 1
 voice_name = ""
@@ -103,7 +103,7 @@ unload_minutes = 10
 # While hands-free is on, keep it ready instead (about 300 MB) as long as this much memory is
 # free, so the first request is as quick as the next one. 0 = never keep it.
 keep_ready_free_gb = 2.5
-# Old Qt robot only (akshaya start --qt): ask Akshaya / type into the focused app
+# Old Qt robot only (touge start --qt): ask Touge / type into the focused app
 ask_hotkey = "ctrl+alt+space"
 dictate_hotkey = "ctrl+alt+d"
 # faster-whisper model: tiny.en, base.en, small.en, medium.en (bigger = better, slower)
@@ -121,7 +121,7 @@ auto_lock_minutes = 10
 
 [memory]
 # Learn lasting facts about you (goals, skills, likes) from your chats, on the local model.
-# See and remove them with: akshaya memory
+# See and remove them with: touge memory
 learn = true
 
 [morning]
@@ -141,8 +141,8 @@ hackathon_cards = true
 web_search = true
 
 [desktop]
-# Play the full-screen red and black opening whenever Akshaya starts or its window opens (click or any key skips).
-# See it any time with: akshaya intro
+# Play the full-screen red and black opening whenever Touge starts or its window opens (click or any key skips).
+# See it any time with: touge intro
 startup_intro = true
 
 [leetcode]
@@ -160,7 +160,7 @@ ntfy_server = "https://ntfy.sh"
 ntfy_topic = ""
 
 [agents]
-# Coding agents (Claude Code) report to Akshaya through hooks. Set up with: akshaya hook setup
+# Coding agents (Claude Code) report to Touge through hooks. Set up with: touge hook setup
 enabled = true
 # Phone push when an agent needs you, or finishes while you are away (needs [notify] ntfy_topic)
 push = true
@@ -168,32 +168,32 @@ push = true
 idle_seconds = 120
 
 [telegram]
-# Chat with Akshaya from your phone through your own Telegram bot (akshaya keys add telegram main,
-# then akshaya phone pair). Paused in local-only mode.
+# Chat with Touge from your phone through your own Telegram bot (touge keys add telegram main,
+# then touge phone pair). Paused in local-only mode.
 enabled = true
 
 [recipes]
 # After a chat that used several tools, offer to save the request as a recipe (a Yes/No card).
-# akshaya recipe list|add|run|rm works either way.
+# touge recipe list|add|run|rm works either way.
 offer = true
 # How many different tools a turn must use before it is offered
 min_tools = 2
 
 [jobs]
 # Recurring jobs: run a recipe or a request on a schedule and send the answer to your phone
-# (akshaya job add "weekdays 08:00" --recipe <name>). false stops the schedule.
+# (touge job add "weekdays 08:00" --recipe <name>). false stops the schedule.
 enabled = true
 # A slot missed while the laptop was off or asleep still runs if it is at most this old
 catch_up_hours = 2
 
 [remote]
-# The Android app's link, over Tailscale only (akshaya phone app). Off in local-only mode.
+# The Android app's link, over Tailscale only (touge phone app). Off in local-only mode.
 enabled = true
 port = 8765
 
 [deck]
 # Phone control deck: let a paired phone see this laptop's screen. Off by default.
-# Change it with: akshaya deck screen on|off (no restart needed)
+# Change it with: touge deck screen on|off (no restart needed)
 screen_view = false
 
 [skills]
@@ -203,10 +203,10 @@ nudges = true
 nudge_hour = 19
 
 [wake]
-# Hands-free: say "Akshaya" and talk. Off by default; the microphone then stays open, and
-# everything is recognised on this laptop. Change it with: akshaya wake on|off
+# Hands-free: say "Touge" and talk. Off by default; the microphone then stays open, and
+# everything is recognised on this laptop. Change it with: touge wake on|off
 enabled = false
-# Only answer the voice recorded with: akshaya wake enroll
+# Only answer the voice recorded with: touge wake enroll
 only_my_voice = true
 # Two claps wake her too. What is said next must still be in your voice.
 clap = true
@@ -387,12 +387,12 @@ def _sections(text: str) -> dict[str, str]:
 
 
 def upgrade_config(text: str) -> None:
-    """Append sections that a newer Akshaya added and this config file lacks."""
+    """Append sections that a newer Touge added and this config file lacks."""
     have = set(re.findall(r"^\[([a-z_]+)\]\s*$", text, re.M))
     missing = [body for name, body in _sections(DEFAULT_CONFIG).items() if name not in have]
     if missing:
         with open(config_path(), "a", encoding="utf-8") as f:
-            f.write("\n# ---- added by a newer Akshaya ----\n" + "\n\n".join(
+            f.write("\n# ---- added by a newer Touge ----\n" + "\n\n".join(
                 b.strip() + "\n" for b in missing))
 
 
