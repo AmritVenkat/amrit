@@ -3,7 +3,7 @@
 //! in her red and black, that fly together when she is called and take a new form for each state.
 //! Only drawing and motion live here; `mod.rs` owns the window.
 
-use super::face::SILK;
+use super::face::WHITE;
 use super::gfx::*;
 use std::f32::consts::TAU;
 use std::cell::RefCell;
@@ -269,7 +269,7 @@ impl Orb {
                     c.stroke_butt(pb.finish(), col(mix(HOT, RED, s as f32 / 5.0), think * (1.0 - s as f32 / 6.0)), 3.4 - 0.4 * s as f32);
                 }
                 let p = at(122.0, head);
-                c.fill(ell(p.0, p.1, 3.6, 3.6), col(SILK_RGB, think));
+                c.fill(ell(p.0, p.1, 3.6, 3.6), col(WHITE_RGB, think));
             }
         }
     }
@@ -334,7 +334,7 @@ impl Orb {
             let p = [(p[0] * k - p[1] * s) * far, (p[0] * s + p[1] * k) * far, p[2]];
             let near = ((p[2] + 90.0) / 180.0).clamp(0.0, 1.0);
             let hot = (near * 0.75 + lv * 0.5 - 0.25 + 0.3 * odd).clamp(0.0, 1.0);
-            let color = if hot < 0.6 { mix(DEEP, RED, hot / 0.6) } else { mix(RED, SILK_RGB, (hot - 0.6) / 0.4 * 0.8) };
+            let color = if hot < 0.6 { mix(DEEP, RED, hot / 0.6) } else { mix(RED, WHITE_RGB, (hot - 0.6) / 0.4 * 0.8) };
             let size = lerp(0.75, 1.5, near) * if i % 41 == 0 { 1.9 } else { 1.0 };
             self.put(c, p, size, color, (0.25 + 0.75 * near) * come * o);
         }
@@ -373,7 +373,7 @@ impl Orb {
                 // the side that turns toward us burns brighter
                 let toward = 0.5 - 0.5 * a.cos();
                 let hot = (0.95 - f * 0.9 + 0.25 * toward + 0.3 * lv).clamp(0.0, 1.0);
-                let color = if hot < 0.6 { mix(DEEP, RED, hot / 0.6) } else { mix(RED, SILK_RGB, (hot - 0.6) / 0.4 * 0.85) };
+                let color = if hot < 0.6 { mix(DEEP, RED, hot / 0.6) } else { mix(RED, WHITE_RGB, (hot - 0.6) / 0.4 * 0.85) };
                 let bright = (0.30 + 0.70 * toward) * (1.0 - 0.45 * f) * come * o;
                 self.put(c, [v[0] * far, v[1] * far, v[2]], 1.35 - 0.4 * f, color, bright);
                 // light from behind the star bends over and under it
@@ -402,7 +402,7 @@ impl Orb {
         c.stroke(r, col(RED, 0.5), 1.0);
         c.text(label, C.0, y + 15.0, 11.0, col(HOT, 1.0), Font::Semi, Align::Center, 3.0);
         for (i, l) in lines.iter().enumerate() {
-            c.text(l, C.0, y + 34.0 + 20.0 * i as f32, 15.0, col(hex(SILK), 1.0), Font::Ui, Align::Center, 0.0);
+            c.text(l, C.0, y + 34.0 + 20.0 * i as f32, 15.0, col(hex(WHITE), 1.0), Font::Ui, Align::Center, 0.0);
         }
     }
 
@@ -438,7 +438,7 @@ impl Orb {
     }
 }
 
-const SILK_RGB: Rgb = [244.0, 246.0, 255.0];
+const WHITE_RGB: Rgb = [241.0, 236.0, 226.0];
 
 #[cfg(test)]
 mod tests {

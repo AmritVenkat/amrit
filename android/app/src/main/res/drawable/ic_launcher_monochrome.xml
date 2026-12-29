@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed icons: the helmet as one shape, visor cut out. -->
+<!-- Themed icons: the emblem in one colour, the gap round the road keeps it readable. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="3" android:pathData="M54,18L54,40M54,84v5" />
-    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
-        android:pathData="M50,38h8a17,17 0,0 1,17 17v12a17,17 0,0 1,-17 17h-8a17,17 0,0 1,-17 -17v-12a17,17 0,0 1,17 -17zM47,55a9,9 0,0 0,0 19h14a9,9 0,0 0,0 -19z" />
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M46.5,64.5a4,4 0,1 0,8 0a4,4 0,1 0,-8 0zM57.5,64.5a4,4 0,1 0,8 0a4,4 0,1 0,-8 0zM50,91a4,4 0,1 0,8 0a4,4 0,1 0,-8 0z" />
+    <group android:scaleX="0.054" android:scaleY="0.054" android:translateX="27" android:translateY="26">
+        <path android:fillColor="#FFFFFF"
+            android:pathData="M507 52L502 49L498 49L493 52L355 284L645 284ZM8 867L8 875L15 880L253 880L255 849L261 818L272 790L288 763L308 740L331 720L357 704L383 694L551 639L555 635L555 628L551 623L518 608L494 591L473 569L454 540L444 512L439 488L439 400L286 400ZM984 880L989 879L992 875L993 871L992 866L714 400L561 400L562 469L567 484L578 494L615 509L643 529L665 554L681 584L687 606L689 622L690 645L687 662L681 684L674 699L666 714L652 732L630 751L606 766L425 835L416 842L409 853L407 863L407 880Z" />
+        <path android:fillColor="#FFFFFF"
+            android:pathData="M701 300L299 300L249 384L456 384L454 481L459 508L466 529L480 552L497 572L522 592L562 611L569 620L572 632L568 645L558 653L381 711L360 721L340 733L313 758L293 784L280 814L271 850L269 880L391 880L391 861L394 847L403 833L415 823L599 751L625 735L647 713L662 687L672 659L674 628L669 599L657 571L636 544L608 523L569 507L560 500L552 490L546 469L544 384L751 384Z" />
+    </group>
 </vector>

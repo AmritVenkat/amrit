@@ -112,7 +112,7 @@ model = "base.en"
 device = "cpu"
 
 [robot]
-# A web shot across the screen when a task finishes (off = the shot stays on the robot)
+# A mountain road across the screen when a task finishes (off = the road stays on the robot)
 lightning = true
 
 [vault]
@@ -141,7 +141,7 @@ hackathon_cards = true
 web_search = true
 
 [desktop]
-# Play the full-screen red and black opening whenever Touge starts or its window opens (click or any key skips).
+# Play the full-screen mountain-road opening whenever Touge starts or its window opens (click or any key skips).
 # See it any time with: touge intro
 startup_intro = true
 

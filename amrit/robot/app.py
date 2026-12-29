@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import math
 import random
 import time
 
@@ -23,7 +24,7 @@ from amrit.naming import bot_name
 from amrit import client, config
 from amrit.robot.chip import MenuItem, StatusChip, humanize
 from amrit.robot.radial import RadialMenu
-from amrit.robot.face import FaceState, draw_web, reduced_motion_enabled, web_splat
+from amrit.robot.face import FaceState, draw_road, reduced_motion_enabled, road_sign
 
 W, H = 140, 140
 TRANSIENT = {"happy": 2.5, "worried": 4.0}
@@ -148,7 +149,7 @@ class Bubble(QWidget):
         self.label = QLabel(self)
         self.label.setWordWrap(True)
         self.label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.label.setStyleSheet("color:#E6EAF7; font: 10pt 'Segoe UI Variable Text';")
+        self.label.setStyleSheet("color:#EDE8DE; font: 10pt 'Segoe UI Variable Text';")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 10, 14, 16)
         lay.addWidget(self.label)
@@ -169,7 +170,7 @@ class Bubble(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -9)
         p.setPen(QPen(QColor(255, 255, 255, 22), 1))
-        p.setBrush(QColor(20, 25, 45, 245))
+        p.setBrush(QColor(22, 24, 27, 245))
         p.drawRoundedRect(r, 16, 16)
         p.setPen(Qt.NoPen)
         p.drawPolygon([QPoint(int(r.right()) - 46, int(r.bottom()) - 1),
@@ -180,14 +181,14 @@ class Bubble(QWidget):
         self.hide()
 
 
-# ---- a web shot across the screen -------------------------------------------------
+# ---- a road across the screen ------------------------------------------------------
 
 class StrikeOverlay(QWidget):
-    """A click-through, full-screen layer: when a task finishes Touge shoots a line of web
-    from its raised leg up to the top of the screen, where it sticks with a splat, then the
-    line slackens and fades. Lives ~0.9 s. No flashing at all."""
+    """A click-through, full-screen layer: when a task finishes a red mountain road winds from
+    Touge up to the top of the screen, plants a road sign there and fades. Lives ~1.2 s. No
+    flashing at all."""
 
-    LIFE = 0.9
+    LIFE = 1.2
 
     def __init__(self):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
@@ -225,16 +226,13 @@ class StrikeOverlay(QWidget):
         toward = -1 if start.x() > self.width() / 2 else 1
         end = QPointF(start.x() + toward * rnd.uniform(0.12, 0.3) * self.width(),
                       rnd.uniform(0.04, 0.12) * self.height())
-        grow = min(1.0, since / 0.16)            # the shot flies out fast (ease-out)
-        grow = 1 - (1 - grow) ** 3
-        fade = 1.0 if since < 0.55 else max(0.0, 1 - (since - 0.55) / (self.LIFE - 0.55))
-        slack = 0.0 if since < 0.4 else min(1.0, (since - 0.4) / 0.4)
-        tip = QPointF(start.x() + (end.x() - start.x()) * grow, start.y() + (end.y() - start.y()) * grow)
+        grow = 1 - (1 - min(1.0, since / 0.32)) ** 3      # runs out fast, eases in
+        fade = 1.0 if since < 0.75 else max(0.0, 1 - (since - 0.75) / (self.LIFE - 0.75))
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        draw_web(p, start, tip, fade, sag=40 * slack, width=2.4)
-        if grow >= 1.0:
-            web_splat(p, end, 26 + 6 * min(1.0, (since - 0.16) / 0.1), fade, self.seed)
+        far = math.hypot(end.x() - start.x(), end.y() - start.y())
+        draw_road(p, start, end, grow, fade, 13, min(70.0, far * 0.12))
+        road_sign(p, end, 30 * max(0.0, min(1.0, (since - 0.28) / 0.16)), fade)
 
 
 # ---- helpers ----------------------------------------------------------------------
@@ -322,7 +320,7 @@ class Robot(QWidget):
         return {**self.state, "offline": not self.online}
 
     def _strike(self) -> None:
-        """A run of work ended: Touge shoots web (and across the screen, if allowed)."""
+        """A run of work ended: Touge sends a road up (and across the screen, if allowed)."""
         self.face.strike()
         if self.face.reduced_motion or not self.lightning or not self.isVisible():
             return
@@ -330,7 +328,7 @@ class Robot(QWidget):
             self.overlay = StrikeOverlay()
         # start at the raised front leg: face coordinates are 120x128, scaled and centred
         s = min(W / 120.0, H / 128.0)
-        head = self.face._hammer_head(60.0, 64.0)
+        head = self.face._free_hand()[1]
         x = (W - 120 * s) / 2 + head.x() * s
         y = (H - 128 * s) / 2 + (head.y() - 30) * s   # where the leg is once raised
         self.overlay.fire(self.mapToGlobal(QPoint(int(x), int(y))))
@@ -663,14 +661,14 @@ def main(with_voice: bool = True) -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     app.setFont(QFont("Segoe UI Variable Text", 9))
-    app.setStyleSheet("QInputDialog, QMessageBox{background:#12172A;color:#E6EAF7}"
-                      "QLineEdit{background:#1A2139;color:#E6EAF7;border:1px solid #2C3556;"
+    app.setStyleSheet("QInputDialog, QMessageBox{background:#16181B;color:#EDE8DE}"
+                      "QLineEdit{background:#1D2024;color:#EDE8DE;border:1px solid #34383D;"
                       "border-radius:8px;padding:6px 8px}"
-                      "QPushButton{background:#222A46;color:#E6EAF7;border:0;border-radius:8px;"
-                      "padding:6px 14px} QLabel{color:#E6EAF7}")
+                      "QPushButton{background:#24282C;color:#EDE8DE;border:0;border-radius:8px;"
+                      "padding:6px 14px} QLabel{color:#EDE8DE}")
     r = Robot(with_voice=with_voice)
     app.aboutToQuit.connect(r.shutdown)
     r.show()
     r.say("🕸 Web's ready. Click me for the menu, drag me anywhere.", 5)
-    QTimer.singleShot(700, r._strike)   # the opening: a web shot
+    QTimer.singleShot(700, r._strike)   # the opening: a road runs out
     return app.exec()

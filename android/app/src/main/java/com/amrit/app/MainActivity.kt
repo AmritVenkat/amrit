@@ -39,7 +39,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         web = WebView(this)
-        web.setBackgroundColor(Color.parseColor("#070A14"))
+        web.setBackgroundColor(Color.parseColor("#0A0B0D"))
         val root = FrameLayout(this)
         root.addView(web)
         setContentView(root)

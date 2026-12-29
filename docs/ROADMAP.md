@@ -11,9 +11,9 @@ GitHub Actions + ntfy watchers (24/7 alerts with the laptop off).
 - M3: native Rust robot (6 MB, 4% CPU; Qt was 63 MB).
 
 ## Now
-- **M4 web shot**: when a task finishes the robot shoots a web line across the screen
+- **M4 road shot**: when a task finishes a mountain road runs from the robot up the screen
   (click-through layer sized to the shot only).
-- **Coding-agent bridge**: Claude Code hooks (`touge hook`) reach Touge. The robot shoots a web
+- **Coding-agent bridge**: Claude Code hooks (`touge hook`) reach Touge. The robot sends a road up
   when Claude Code finishes and raises its shield when it needs your OK; your phone gets an ntfy
   ping only when you are away from the PC. `touge hook setup` prints the settings snippet.
 

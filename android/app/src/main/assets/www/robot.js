@@ -1,17 +1,20 @@
-// Touge's mascot, an upside-down robot on a web line. Drawing code from the desktop canvas
-// port (git 6c69b17:amrit/robot/ui/robot.js); the phone has its own helmet, visor and scarf.
+// Touge on the phone: a rider's full-face helmet with the emblem on the brow, two headlight eyes
+// behind the visor, a red scarf in the wind and one glove. The same drawing as the laptop's
+// robot (desktop/src/robot/face.rs), so keep the numbers in step.
 "use strict";
 (() => {
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// ---- palette and poses (same values as face.py) --------------------------------------
+// ---- palette and poses (same values as face.rs) --------------------------------------
 
-const CYAN = "#4FA3FF", BOLT = "#FFFFFF", VOLT = "#B38CFF", GOLD = "#FFC94D";
-const CRIMSON = "#E62A3B", SILK = "#F4F6FF", INKC = [14, 8, 16];
+const GOLD = "#F5B82E", RED = "#D7141A", WHITE = "#F1ECE2", LAMP = "#FFE7BE", INKC = [6, 7, 9];
 const GLOW = {
-  idle: "#4FA3FF", listening: "#A8D0FF", thinking: VOLT, working: "#4FA3FF",
-  needs_you: GOLD, happy: "#FFFFFF", worried: "#FF9A3D", asleep: "#5B6683",
+  idle: LAMP, listening: "#FF7A6B", thinking: "#CFE0EA", working: "#FF5A48",
+  needs_you: GOLD, happy: "#FFFFFF", worried: "#FF9A3D", asleep: "#6A6E74",
 };
+// the Touge emblem, in a 1000 x 880 box
+const MOUNTAIN = new Path2D("M507 52L502 49L498 49L493 52L355 284L645 284ZM8 867L8 875L15 880L253 880L255 849L261 818L272 790L288 763L308 740L331 720L357 704L383 694L551 639L555 635L555 628L551 623L518 608L494 591L473 569L454 540L444 512L439 488L439 400L286 400ZM984 880L989 879L992 875L993 871L992 866L714 400L561 400L562 469L567 484L578 494L615 509L643 529L665 554L681 584L687 606L689 622L690 645L687 662L681 684L674 699L666 714L652 732L630 751L606 766L425 835L416 842L409 853L407 863L407 880Z");
+const ROAD = new Path2D("M701 300L299 300L249 384L456 384L454 481L459 508L466 529L480 552L497 572L522 592L562 611L569 620L572 632L568 645L558 653L381 711L360 721L340 733L313 758L293 784L280 814L271 850L269 880L391 880L391 861L394 847L403 833L415 823L599 751L625 735L647 713L662 687L672 659L674 628L669 599L657 571L636 544L608 523L569 507L560 500L552 490L546 469L544 384L751 384Z");
 const POSE = {
   idle: [1.00, 1.00, 0.0, 0.0, 0.0], listening: [1.15, 1.05, 0.0, -0.2, 0.0],
   thinking: [0.55, 1.10, -0.5, -0.6, 0.0], working: [0.60, 1.10, 0.0, 0.3, 0.0],
@@ -19,12 +22,12 @@ const POSE = {
   worried: [0.85, 0.95, 0.0, 0.3, 14.0], asleep: [0.00, 1.00, 0.0, 0.4, 0.0],
 };
 const BUSY = new Set(["thinking", "working"]);
-const ARM = {
-  idle: [86, 90, 92, 106], listening: [86, 88, 94, 102], thinking: [84, 96, 76, 100],
-  working: [88, 86, 100, 94], needs_you: [90, 84, 102, 72], happy: [90, 82, 102, 70],
-  worried: [84, 94, 80, 108], asleep: [76, 98, 78, 116],
+const ARM = {                       // the glove: wrist, hand
+  idle: [103, 113, 101, 101], listening: [108, 92, 103, 80], thinking: [94, 118, 84, 108],
+  working: [104, 110, 94, 104], needs_you: [104, 98, 106, 84], happy: [102, 96, 107, 82],
+  worried: [98, 114, 90, 104], asleep: [96, 118, 88, 117],
 };
-const STRIKE_S = 0.9, SHIELD_S = 1.4;
+const STRIKE_S = 1.1, SHIELD_S = 1.4;
 const TAU = Math.PI * 2, rad = (d) => d * Math.PI / 180;
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -39,17 +42,6 @@ function rgba(c, a = 1) {
   return `rgba(${r | 0},${g | 0},${b | 0},${clamp(a)})`;
 }
 const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
-function seeded(seed) {           // mulberry32: the same seed gives the same splat
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6D2B79F5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 // ---- drawing helpers -----------------------------------------------------------------
 
 function pen(c, col, w, cap = "round") {
@@ -63,31 +55,25 @@ function poly(c, pts, close = false) {
   if (close) c.closePath();
 }
 
-function drawWeb(c, a, b, alpha, sag = 0, width = 1.4) {
-  if (alpha <= 0) return;
-  const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + sag];
-  const path = (mx, my) => { c.beginPath(); c.moveTo(a[0], a[1]); c.quadraticCurveTo(mx, my, b[0], b[1]); };
-  pen(c, rgba(CRIMSON, 0.25 * alpha), width * 4); path(mid[0], mid[1]); c.stroke();
-  pen(c, rgba(SILK, alpha), width); path(mid[0], mid[1]); c.stroke();
-  const dx = b[0] - a[0], dy = b[1] - a[1], n = Math.hypot(dx, dy) || 1;
-  const ox = -dy / n * width * 1.2, oy = dx / n * width * 1.2;
-  pen(c, rgba(SILK, 0.45 * alpha), width * 0.4);
-  for (const s of [-1, 1]) { path(mid[0] + s * ox, mid[1] + s * oy); c.stroke(); }
+function box(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2)); }
+
+function emblem(c, size, mountain, road) {           // `size` wide, centred on 0,0
+  c.save(); c.scale(size / 1000, size / 1000); c.translate(-500, -465);
+  c.fillStyle = mountain; c.fill(MOUNTAIN); c.fillStyle = road; c.fill(ROAD);
+  c.restore();
 }
 
-function webSplat(c, ctr, r, alpha, seed) {
-  if (alpha <= 0) return;
-  const R = seeded(seed), pts = [];
-  for (let k = 0; k < 9; k++) {
-    const ang = TAU * k / 9 + (R() * 0.3 - 0.15), rr = r * (0.75 + R() * 0.4);
-    pts.push([ctr[0] + rr * Math.cos(ang), ctr[1] + rr * Math.sin(ang)]);
+// A red mountain road with a dashed centre line, winding from a towards b.
+function drawRoad(c, a, b, grow, alpha, width, bend) {
+  if (alpha <= 0 || grow <= 0) return;
+  const dx = b[0] - a[0], dy = b[1] - a[1], n = Math.hypot(dx, dy) || 1, pts = [];
+  for (let i = 0; i <= 48; i++) {
+    const u = i / 48 * Math.min(1, grow), off = bend * Math.sin(u * TAU * 1.5) * (1 - (2 * u - 1) ** 4);
+    pts.push([a[0] + dx * u - dy / n * off, a[1] + dy * u + dx / n * off]);
   }
-  pen(c, rgba(SILK, alpha), 0.9);
-  for (const q of pts) line(c, ctr, q);
-  for (const f of [0.45, 0.8]) {
-    poly(c, pts.map((q) => [ctr[0] + (q[0] - ctr[0]) * f, ctr[1] + (q[1] - ctr[1]) * f]), true);
-    c.stroke();
-  }
+  poly(c, pts); pen(c, rgba(INKC, 0.55 * alpha), width * 1.35); c.stroke();
+  pen(c, rgba(RED, alpha), width); c.stroke();
+  pen(c, rgba(WHITE, 0.9 * alpha), width * 0.12, "butt"); c.setLineDash([width, width * 0.8]); c.stroke(); c.setLineDash([]);
 }
 
 // ---- the face ------------------------------------------------------------------------
@@ -111,9 +97,9 @@ class Face {
       look_y: new Spring(ly, 120, 22), tilt: new Spring(tilt), bob: new Spring(0, 260, 16),
       busy: new Spring(0, 90, 19), squash: new Spring(0, 300, 18), wing: new Spring(0, 220, 14),
       guard: new Spring(0, 200, 22), orb: new Spring(0, 140, 20), hraise: new Spring(0, 160, 15),
-      hflip: new Spring(0, 90, 13), hrest: new Spring(0, 120, 20),
-      hx: new Spring(92, 140, 20), hy: new Spring(106, 140, 20),
-      ex: new Spring(86, 140, 20), ey: new Spring(90, 140, 20), wave: new Spring(0, 120, 18),
+      hrest: new Spring(0, 120, 20),
+      hx: new Spring(101, 140, 20), hy: new Spring(101, 140, 20),
+      ex: new Spring(103, 140, 20), ey: new Spring(113, 140, 20), wave: new Spring(0, 120, 18),
     };
     this.glow = hex(GLOW.idle);
   }
@@ -122,7 +108,7 @@ class Face {
     if (m === this.mood) return;
     this.mood = m;
     if (m === "happy" && !reduced) {
-      this.sp.bob.vel = -300; this.sp.squash.vel = 6; this.sp.wing.vel = 9; this.sp.hflip.target += 360;
+      this.sp.bob.vel = -300; this.sp.squash.vel = 6; this.sp.wing.vel = 9;
     }
     if (m === "needs_you") this.nudgeAt = this.t + 0.2;
   }
@@ -198,7 +184,7 @@ class Face {
 
     if (since >= 0 && since < 0.5) {                     // strike flash behind it
       const fa = 1 - since / 0.5, g = c.createRadialGradient(cx, cy - 10, 0, cx, cy - 10, 70);
-      g.addColorStop(0, rgba(BOLT, 0.55 * fa)); g.addColorStop(0.5, rgba(CYAN, 0.18 * fa)); g.addColorStop(1, rgba(CYAN, 0));
+      g.addColorStop(0, rgba(LAMP, 0.5 * fa)); g.addColorStop(0.5, rgba(RED, 0.2 * fa)); g.addColorStop(1, rgba(RED, 0));
       c.fillStyle = g; ell(c, cx, cy - 10, 70, 66); c.fill();
     }
     const g = c.createRadialGradient(cx, cy, 0, cx, cy, 56);
@@ -206,17 +192,17 @@ class Face {
     c.fillStyle = g; ell(c, cx, cy, 56, 52); c.fill();
 
     const busy = clamp(sp.busy.value), orb = clamp(sp.orb.value), rest = clamp(sp.hrest.value);
-    this.webBack(c, cx, cy, busy);
-    if (busy > 0.01) this.storm(c, cx, cy, busy, true);
+    this.contours(c, cx, cy, busy);
+    if (busy > 0.01) this.roadRing(c, cx, cy, busy, true);
     if (orb > 0.01) this.orb(c, cx, cy, orb, true);
-    this.hero(c, bob + breathe, rest);
+    this.rider(c, bob + breathe, rest);
     if (busy > 0.01) {
-      this.storm(c, cx, cy, busy, false);
-      if (this.mood === "thinking" && !reduced) this.charge(c, cx, cy, busy);
+      this.roadRing(c, cx, cy, busy, false);
+      if (this.mood === "thinking" && !reduced) this.lights(c, cx, cy, busy);
     }
     if (orb > 0.01) this.orb(c, cx, cy, orb, false);
-    if (since >= 0 && since < STRIKE_S) this.strikeShot(c, since);
-    if (this.t - this.shieldT < SHIELD_S) this.shieldHex(c, cx, cy, (this.t - this.shieldT) / SHIELD_S);
+    if (since >= 0 && since < STRIKE_S) this.strikeRoad(c, since);
+    if (this.t - this.shieldT < SHIELD_S) this.shieldSign(c, cx, cy, (this.t - this.shieldT) / SHIELD_S);
     if (this.privacy) { c.fillStyle = GOLD; ell(c, 16, 118, 2.6, 2.6); c.fill(); }   // local-only mode
     if (this.mood === "asleep") this.zzz(c, cx, cy);
     if (this.badge) this.badgeDot(c, this.badge);
@@ -224,34 +210,26 @@ class Face {
     c.restore();
   }
 
-  trimSuit() {
-    const d = this.offline ? 0.55 : 1;
-    return {
-      red: [230 * d, 42 * d, 59 * d], hi: [255 * d, 100 * d, 112 * d], dark: [44 * d, 52 * d, 86 * d],
-      gold: [255 * d, 200 * d, 61 * d],
-    };
+  contour(q, a) {                                    // how far contour line q lies from the centre
+    const turn = reduced ? 0 : this.t * 0.12;
+    return (30 + q * 6.5) * (1 + (0.03 + 0.012 * q) * Math.sin(a * 3 + turn + q * 0.4) + 0.014 * q * Math.sin(a * 2 - turn + 1.3));
   }
 
-  webBack(c, cx, cy, busy) {
-    const turn = reduced ? 0 : this.t * 12 * busy, a = this.offline ? 0.10 : 0.16 + 0.10 * busy;
-    c.save(); c.translate(cx, cy - 4); c.rotate(rad(turn));
-    pen(c, rgba(SILK, a), 0.7, "butt");
-    const n = 12, R = 56, spokes = [];
-    for (let k = 0; k < n; k++) spokes.push([Math.cos(TAU * k / n), Math.sin(TAU * k / n)]);
-    for (const [x, y] of spokes) line(c, [0, 0], [R * x, R * y]);
-    for (let ring = 1; ring < 6; ring++) {
-      const r = R * ring / 5.6;
-      poly(c, spokes.concat([spokes[0]]).map(([x, y], k) => [r * x * (k % 2 ? 0.94 : 1), r * y * (k % 2 ? 0.94 : 1)]));
-      c.stroke();
+  contours(c, cx, cy, busy) {                        // the mountain behind it, as on a survey map
+    const a = this.offline ? 0.10 : 0.20 + 0.08 * busy;
+    for (let q = 1; q < 5; q++) {
+      const pts = [];
+      for (let i = 0; i < 36; i++) { const g = i * TAU / 36, r = this.contour(q, g); pts.push([cx + r * Math.cos(g), cy + r * Math.sin(g)]); }
+      poly(c, pts, true);
+      pen(c, rgba(WHITE, q === 2 ? a * 1.5 : a), q === 2 ? 1 : 0.7, "butt"); c.stroke();
     }
-    c.restore();
   }
 
   sway() {
     if (reduced) return 0;
-    if (this.mood === "working") return 1.6 * Math.sin(this.t * 3.2);
-    if (this.mood === "asleep" || this.offline) return 1.2 * Math.sin(this.t * 0.8);
-    return 3 * Math.sin(this.t * 1.25) + 2.5 * this.sp.orb.value * Math.sin(this.t * 2.6);
+    if (this.mood === "working") return 9 * Math.sin(this.t * 1.9);   // leaning into one corner after the next
+    if (this.mood === "asleep" || this.offline) return 5 + 1.2 * Math.sin(this.t * 0.8);
+    return 2 * Math.sin(this.t * 1.25) + 2.5 * this.sp.orb.value * Math.sin(this.t * 2.6);
   }
 
   freeHand() {
@@ -259,237 +237,186 @@ class Face {
     let e = [sp.ex.value, sp.ey.value], h = [sp.hx.value, sp.hy.value];
     const w = clamp(sp.wave.value);
     if (w > 0.01) {
-      const ang = rad(-75 + 28 * Math.sin(this.t * 9));
-      const wh = [e[0] + 15 * Math.cos(ang), e[1] + 15 * Math.sin(ang)];
+      const ang = rad(-88 + 26 * Math.sin(this.t * 9));
+      const wh = [e[0] + 14 * Math.cos(ang), e[1] + 14 * Math.sin(ang)];
       h = [h[0] + (wh[0] - h[0]) * w, h[1] + (wh[1] - h[1]) * w];
     }
     const r = clamp(sp.hraise.value);
-    if (r > 0.01) {                                   // flick up and out to shoot web
-      e = [e[0] + (90 - e[0]) * r, e[1] + (74 - e[1]) * r];
-      h = [h[0] + (106 - h[0]) * r, h[1] + (56 - h[1]) * r];
+    if (r > 0.01) {                                   // points up: here comes the road
+      e = [e[0] + (102 - e[0]) * r, e[1] + (72 - e[1]) * r];
+      h = [h[0] + (108 - h[0]) * r, h[1] + (58 - h[1]) * r];
     }
     return [e, h];
   }
 
-  limb(c, pts, width, col) {
-    poly(c, pts);
-    pen(c, rgba(INKC), width + 2.4); c.stroke();
-    pen(c, rgba(col), width); c.stroke();
-  }
+  shade(col) { const d = this.offline ? 0.55 : 1; return rgba(hex(col).map((x) => x * d)); }
+  rim(a) { return rgba(mix(hex(WHITE), this.glow, 0.45), a * (this.offline ? 0.55 : 1)); }
 
-  hero(c, oy, rest) {
-    const sp = this.sp, { red, hi, dark, gold } = this.trimSuit();
-    const spread = Math.max(-0.2, sp.wing.value), sq = sp.squash.value * 0.03;
-    const kick = reduced || this.mood !== "working" || this.offline ? 0 : Math.sin(this.t * 7);
-    const grip = [60, 46 + oy];
+  rider(c, oy, rest) {
+    const sq = this.sp.squash.value * 0.03;
     c.save();
-    c.translate(60, -4); c.rotate(rad(this.sway())); c.translate(-60, 4);
-
-    // the silk thread: from the top, between the boots, into the gripping hand
-    pen(c, rgba(SILK, 0.35), 3); line(c, [60, -6], grip);
-    pen(c, rgba(SILK, this.offline ? 0.5 : 0.95), 1.1, "butt"); line(c, [60, -6], grip);
-    c.beginPath(); c.moveTo(grip[0], grip[1]); c.quadraticCurveTo(61.5, grip[1] + 4, 60.5, grip[1] + 7); c.stroke();
-
-    c.translate(0, oy);
-    c.translate(60, 64); c.scale(1 + sq, 1 - sq); c.translate(-60, -64);
-
-    for (const side of [-1, 1]) {                    // legs: boots up round the thread, knees out
-      const k = kick * side;
-      const toe = [60 + side * 3.5, 8 + 4 * rest], ankle = [60 + side * 7.5, 22 + 4 * rest];
-      const knee = [60 + side * (32 + 6 * spread - 12 * rest), 44 - 6 * spread + 6 * rest + 3 * k];
-      const hip = [60 + side * 8, 60];
-      this.limb(c, [hip, knee], 8.6, dark);
-      this.limb(c, [knee, ankle], 7.6, red);
-      c.beginPath();
-      c.moveTo(ankle[0], ankle[1]);
-      c.lineTo(ankle[0] + side * 3.5, ankle[1] + 1);
-      c.quadraticCurveTo(toe[0] + side * 3, toe[1] + 2, toe[0], toe[1]);
-      c.quadraticCurveTo(toe[0] - side * 3, toe[1] + 5, ankle[0] - side * 4, ankle[1] - 1);
-      c.closePath();
-      c.fillStyle = rgba(red); c.fill();
-      pen(c, rgba(INKC), 1.4); c.stroke();
-      c.fillStyle = rgba(gold); ell(c, knee[0], knee[1], 3.4, 3.4); c.fill();   // knee joint
-      pen(c, rgba(INKC), 1.2); c.stroke();
-    }
-
-    const shL = [46, 80], shR = [74, 80], elL = [38 + 4 * rest, 62];   // gripping arm
-    this.limb(c, [shL, elL, grip], 6.4, red);
-    c.fillStyle = rgba(hi); ell(c, grip[0], grip[1], 3.6, 3.4); c.fill();
-    pen(c, rgba(INKC), 1.3); c.stroke();
-
-    // torso: waist at the top (upside down), shoulders below
-    const torso = () => {
-      c.beginPath(); c.moveTo(50, 58); c.lineTo(70, 58);
-      c.quadraticCurveTo(76, 68, 77, 80); c.quadraticCurveTo(60, 88, 43, 80); c.quadraticCurveTo(44, 68, 50, 58);
-      c.closePath();
-    };
-    const tg = c.createLinearGradient(46, 60, 76, 84);
-    tg.addColorStop(0, rgba(hi)); tg.addColorStop(0.5, rgba(red)); tg.addColorStop(1, rgba(red.map((x) => x * 0.6)));
-    torso(); c.fillStyle = tg; c.fill(); pen(c, rgba(INKC), 1.6); c.stroke();
-    c.save(); torso(); c.clip();
-    c.fillStyle = rgba(dark); c.fillRect(40, 56, 40, 7);              // belt
-    c.fillStyle = rgba(gold); c.fillRect(40, 62, 40, 2.2);
+    c.translate(60, 98 + oy + 3 * rest); c.rotate(rad(this.sway())); c.scale(1 + sq, 1 - sq); c.translate(0, -36);
+    this.scarf(c, rest);
+    this.helmet(c);
     c.restore();
-    const hexa = [];                                  // chest core: a gold hex lamp
-    for (let i = 0; i < 6; i++) hexa.push([60 + 5 * Math.cos(rad(60 * i + 30)), 73 + 5 * Math.sin(rad(60 * i + 30))]);
-    poly(c, hexa, true); c.fillStyle = rgba(gold); c.fill(); pen(c, rgba(INKC), 1.4); c.stroke();
-    c.fillStyle = this.offline ? "rgb(150,150,160)" : "#FFFFFF"; ell(c, 60, 73, 1.8, 1.8); c.fill();
-
-    // a gold scarf, hanging the way gravity takes it
-    const flap = reduced || this.offline ? 0 : 2.5 * Math.sin(this.t * 2.2);
-    poly(c, [[47, 79], [33, 87], [16 + flap, 91], [26 + flap, 95], [18 + flap, 104], [37, 98], [55, 84]], true);
-    c.fillStyle = rgba(gold); c.fill(); pen(c, rgba(INKC), 1.4); c.stroke();
-
-    const [el, hand] = this.freeHand();               // free arm, fingers spread
-    this.limb(c, [shR, el, hand], 6.4, red);
-    c.fillStyle = rgba(hi); ell(c, hand[0], hand[1], 3.4, 3.4); c.fill();
-    pen(c, rgba(INKC), 1.2); c.stroke();
-    const dx = hand[0] - el[0], dy = hand[1] - el[1], ln = Math.hypot(dx, dy) || 1, ux = dx / ln, uy = dy / ln;
-    const tips = [-0.7, -0.25, 0.2, 0.65].map((k) => {
-      const co = Math.cos(k), si = Math.sin(k), vx = ux * co - uy * si, vy = ux * si + uy * co;
-      return [[hand[0] + vx * 2.5, hand[1] + vy * 2.5], [hand[0] + vx * 6, hand[1] + vy * 6]];
-    });
-    pen(c, rgba(INKC), 2.4); for (const [a, b] of tips) line(c, a, b);
-    pen(c, rgba(hi), 1.2); for (const [a, b] of tips) line(c, a, b);
-
-    this.head(c, [60, 98]);
-    c.restore();
+    c.save(); c.translate(0, oy); this.glove(c); c.restore();
   }
 
-  head(c, ctr) {
-    const { red, hi, dark, gold } = this.trimSuit();
-    c.save(); c.translate(ctr[0], ctr[1]); c.rotate(rad(180 + 0.4 * this.sway()));
-    pen(c, rgba(INKC), 3.6); line(c, [0, -15], [0, -23]);             // antenna
-    pen(c, rgba(dark), 1.6); line(c, [0, -15], [0, -23]);
-    c.fillStyle = rgba(gold); ell(c, 0, -24, 3, 3); c.fill(); pen(c, rgba(INKC), 1.2); c.stroke();
-    for (const side of [-1, 1]) {                                     // ear pods
-      c.beginPath(); c.roundRect(side * 17.5 - 3.5, -7, 7, 13, 3);
-      c.fillStyle = rgba(dark); c.fill(); pen(c, rgba(INKC), 1.4); c.stroke();
+  scarf(c, rest) {                                   // streams back when busy, hangs when asleep
+    const sp = this.sp;
+    const wind = (reduced ? 0.3 : 0.35 + 0.65 * clamp(sp.busy.value) + 0.4 * Math.max(0, sp.wing.value)) * (1 - 0.8 * rest);
+    for (const [k, len, w, tone] of [[1, 34, 7.5, "#8F0C11"], [0, 40, 8.5, RED]]) {
+      let dx = -(0.35 + 0.65 * wind), dy = 0.75 - 0.6 * wind + k * 0.16;
+      const n = Math.hypot(dx, dy), up = [], low = [];
+      dx /= n; dy /= n;
+      for (let i = 0; i <= 8; i++) {
+        const u = i / 8, wave = reduced ? 0 : Math.sin(u * 5 - this.t * (4 + 7 * wind) + k * 1.7) * 4.5 * u;
+        const x = -12 + dx * len * u - dy * wave, y = 33 + dy * len * u + dx * wave, half = w * (0.42 + 0.2 * u);
+        up.push([x + dy * half, y - dx * half]); low.unshift([x - dy * half, y + dx * half]);
+      }
+      poly(c, up.concat(low), true); pen(c, rgba(INKC), 2.4); c.stroke(); c.fillStyle = this.shade(tone); c.fill();
     }
-    const helmet = () => { c.beginPath(); c.roundRect(-17, -16, 34, 32, 12); };
-    const g = c.createRadialGradient(-6, -9, 0, -6, -9, 30);
-    g.addColorStop(0, rgba(hi)); g.addColorStop(0.55, rgba(red)); g.addColorStop(1, rgba(red.map((x) => x * 0.55)));
-    helmet(); c.fillStyle = g; c.fill(); pen(c, rgba(INKC), 1.8); c.stroke();
-    c.beginPath(); c.roundRect(-14, -9, 28, 15, 7);                    // visor
-    c.fillStyle = "rgb(9,13,30)"; c.fill(); pen(c, rgba(gold), 1.3); c.stroke();
-    pen(c, "rgba(255,255,255,.5)", 1.2); line(c, [-4, 11], [4, 11]);  // mouth grille
-    c.fillStyle = `rgba(255,255,255,${this.offline ? 10 / 255 : 40 / 255})`;
-    ell(c, -6, -12.5, 6, 2.2); c.fill();
-    this.eyes(c, 0, -1.5);
-    c.restore();
+    box(c, -23, 27, 46, 13, 6.5); pen(c, rgba(INKC), 2.6); c.stroke(); c.fillStyle = this.shade(RED); c.fill();
+    c.beginPath(); c.moveTo(-17, 36); c.quadraticCurveTo(2, 39.5, 18, 34.5); pen(c, this.shade("#8F0C11"), 1.4); c.stroke();
   }
 
-  eyes(c, cx, cy) {
-    const sp = this.sp, open = Math.max(0, sp.eye.value * (1 - this.blink)), ew = 6.2 * sp.eye_w.value;
-    const lx = -sp.look_x.value * 2, ly = sp.look_y.value * 1.2;        // face is upside down
-    const flare = this.t - this.flareT < 0.6;
-    const col = rgba(this.offline ? [110, 120, 150] : flare ? BOLT : this.glow);
-    const tilt = sp.tilt.value, guard = sp.guard.value, glint = this.t < this.sparkUntil;
+  helmet(c) {
+    const lx = this.sp.look_x.value, ly = this.sp.look_y.value, ink = rgba(INKC);
+    const shell = new Path2D("M0-37C23-37 37-22 37 0C37 14 34 24 24 31Q14 36 0 36Q-14 36-24 31C-34 24-37 14-37 0C-37-22-23-37 0-37Z");
+    pen(c, this.rim(0.55), 5); c.stroke(shell);      // edge light, so black reads on black
+    pen(c, ink, 3.2); c.stroke(shell);
+    const g = c.createRadialGradient(-13 + lx * 3, -24, 0, -13 + lx * 3, -24, 72);
+    g.addColorStop(0, this.shade("#5C626A")); g.addColorStop(0.3, this.shade("#2C3036")); g.addColorStop(1, this.shade("#0E1013"));
+    c.fillStyle = g; c.fill(shell);
+    c.save(); c.clip(shell);
+    for (const s of [-1, 1]) {                       // racing-red jaw, white pinstripe over it
+      poly(c, [[s * 40, 4], [s * 27, 17], [s * 11, 21], [s * 7, 38], [s * 40, 38]], true); c.fillStyle = this.shade(RED); c.fill();
+      poly(c, [[s * 40, 1], [s * 27, 14.5], [s * 9, 18.8]]); pen(c, this.shade(WHITE), 1.3); c.stroke();
+    }
+    pen(c, ink, 1.9); for (const y of [25, 29]) line(c, [-4.5, y], [4.5, y]);   // chin vents
+    c.restore();
+    c.save(); c.translate(lx * 2.4, -26 + ly); emblem(c, 19, this.shade(WHITE), this.shade(RED)); c.restore();
+    const visor = new Path2D("M-28-12Q0-18 28-12C33-6 33 4 28 10Q17 15 0 15Q-17 15-28 10C-33 4-33-6-28-12Z");
+    pen(c, this.shade("#5A5F66"), 3); c.stroke(visor);
+    const v = c.createLinearGradient(0, -16, 0, 15);
+    v.addColorStop(0, "rgb(24,27,32)"); v.addColorStop(0.5, "rgb(7,8,10)"); v.addColorStop(1, "rgb(30,10,12)");
+    c.fillStyle = v; c.fill(visor);
+    c.save(); c.clip(visor);
+    c.fillStyle = "rgba(255,255,255,.06)"; poly(c, [[-27, -20], [-15, -20], [-25, 18], [-37, 18]], true); c.fill();
+    c.fillStyle = "rgba(255,255,255,.05)"; poly(c, [[-11, -20], [-8, -20], [-18, 18], [-21, 18]], true); c.fill();
+    this.eyes(c, lx * 6, -1 + ly * 3);
+    c.restore();
+    for (const s of [-1, 1]) { ell(c, s * 33.5, -1, 2.6, 2.6); c.fillStyle = this.shade("#7D838B"); c.fill(); pen(c, ink, 0.9); c.stroke(); }
+  }
+
+  eyes(c, cx, cy) {                                  // two headlights
+    const sp = this.sp, open = Math.max(0, sp.eye.value * (1 - this.blink)), ew = 8.6 * sp.eye_w.value;
+    const col = this.offline ? [120, 124, 130] : this.t - this.flareT < 0.6 ? [255, 255, 255] : this.glow;
+    const glint = this.t < this.sparkUntil;
     for (const side of [-1, 1]) {
       c.save();
-      c.translate(cx + side * 6.4 + lx * 0.7, cy + ly);
-      c.rotate(rad(side * (tilt * 0.8 + 10 * guard)));
+      c.translate(cx + side * 11.5, cy);
+      c.rotate(rad(side * (sp.tilt.value + 12 * sp.guard.value + 9 * sp.busy.value)));
       if (this.mood === "happy") {
-        c.beginPath(); c.moveTo(-3.5, 1.5); c.quadraticCurveTo(0, -3.5, 3.5, 1.5);
-        pen(c, "#FFFFFF", 2); c.stroke();
+        c.beginPath(); c.moveTo(-5.5, 3); c.quadraticCurveTo(0, -6.5, 5.5, 3);
+        pen(c, rgba(col, 0.35), 6); c.stroke(); pen(c, rgba(col), 3); c.stroke();
       } else if (open < 0.12) {
-        pen(c, col, 1.5); line(c, [-3, 0], [3, 0]);
-      } else {                                                          // round LED lamps
-        ell(c, 0, 0, ew / 2 + 1.2, 3.6 * open + 1.2); c.fillStyle = col; c.globalAlpha = 0.3; c.fill();
-        c.globalAlpha = 1; ell(c, 0, 0, ew / 2, 3.6 * open); c.fill();
-        c.fillStyle = "#FFFFFF"; ell(c, -1, -1 * open, 1.1, 1.1 * open); c.fill();
+        pen(c, rgba(col, 0.85), 2); line(c, [-5, 2], [5, 2]);
+      } else {
+        const h = 15 * open, halo = c.createRadialGradient(0, 0, 0, 0, 0, ew * 1.5), g = c.createLinearGradient(0, -h / 2, 0, h / 2);
+        halo.addColorStop(0, rgba(col, 0.45)); halo.addColorStop(1, rgba(col, 0));
+        ell(c, 0, 0, ew * 1.5, h * 0.95); c.fillStyle = halo; c.fill();
+        g.addColorStop(0, "#fff"); g.addColorStop(1, rgba(col));
+        box(c, -ew / 2, -h / 2, ew, h, 4); c.fillStyle = g; c.fill();
       }
       if (glint && side > 0) {
-        const k = 1 - Math.abs((this.sparkUntil - this.t) / 0.22 * 2 - 1);
-        pen(c, rgba("#FFFFFF", k), 1);
-        line(c, [3 - 3.5 * k, -3], [3 + 3.5 * k, -3]);
-        line(c, [3, -3 - 3.5 * k], [3, -3 + 3.5 * k]);
+        const k = 1 - Math.abs((this.sparkUntil - this.t) / 0.22 * 2 - 1), gx = ew / 2 - 1;
+        pen(c, `rgba(255,255,255,${k})`, 1);
+        line(c, [gx - 4 * k, -5], [gx + 4 * k, -5]); line(c, [gx, -5 - 4 * k], [gx, -5 + 4 * k]);
       }
       c.restore();
     }
   }
 
-  storm(c, cx, cy, busy, back) {
-    // busy: a ring of silk spun round it (back half behind the figure, front half over)
-    const rx = 56, ry = 16, speed = this.mood === "working" ? 380 : 200;
-    const ang = reduced ? 35 : (this.t * speed) % 360, head = this.glow;
-    c.save(); c.translate(cx, cy + 10); c.rotate(rad(-10));
-    c.beginPath(); back ? c.rect(-80, -40, 160, 40) : c.rect(-80, 0, 160, 40); c.clip();
-    pen(c, rgba(SILK, 0.35 * busy), 1, "butt"); c.setLineDash([4, 2]); ell(c, 0, 0, rx, ry); c.stroke(); c.setLineDash([]);
-    c.save(); c.scale(1, -1);                        // Qt's conical gradient runs counter-clockwise
-    const cg = c.createConicGradient(rad(ang), 0, 0);
-    cg.addColorStop(0, rgba(SILK, busy)); cg.addColorStop(0.5, "rgba(0,0,0,0)");
-    cg.addColorStop(0.6, rgba(head, 0)); cg.addColorStop(0.85, rgba(head, 0.8 * busy)); cg.addColorStop(1, rgba(SILK, busy));
-    c.strokeStyle = cg; c.lineWidth = 2.2; c.lineCap = "round"; ell(c, 0, 0, rx, ry); c.stroke();
+  glove(c) {
+    const [e, h] = this.freeHand(), ink = rgba(INKC), rim = this.rim(0.5), skin = this.shade("#343940");
+    c.save(); c.translate(h[0], h[1]); c.rotate(Math.atan2(h[1] - e[1], h[0] - e[0]) + Math.PI / 2);   // fingers point up
+    const point = this.sp.hraise.value > 0.35;
+    const fingers = [-4.2, -1.4, 1.4, 4.2].map((x, i) => [[x, -1], [x * 1.25, -(point && i > 1 ? 3.5 : [8, 9.6, 9.2, 7.4][i])]]);
+    fingers.push([[-4, 3], [-8.6, -0.6]]);
+    const palm = () => box(c, -6.2, -3.5, 12.4, 11.5, 4.5);
+    pen(c, rim, 6); for (const [a, b] of fingers) line(c, a, b); palm(); pen(c, rim, 3.4); c.stroke();
+    pen(c, ink, 4.4); for (const [a, b] of fingers) line(c, a, b); palm(); pen(c, ink, 1.8); c.stroke();
+    pen(c, skin, 2.9); for (const [a, b] of fingers) line(c, a, b); palm(); c.fillStyle = skin; c.fill();
+    box(c, -4, -1.8, 8, 3.4, 1.6); c.fillStyle = this.shade(WHITE); c.fill();                          // knuckle guard
+    box(c, -7, 7, 14, 6, 2.2); pen(c, ink, 1.8); c.stroke(); c.fillStyle = this.shade(RED); c.fill();
     c.restore();
-    if (!reduced) {
-      const a = rad(ang), hp = [rx * Math.cos(a), -ry * Math.sin(a)];
-      pen(c, rgba(SILK, 0.6 * busy), 0.8, "butt"); line(c, [0, -ry - 4], hp);
-      c.fillStyle = rgba(head, 0.35 * busy); ell(c, hp[0], hp[1], 6, 6); c.fill();
-      c.fillStyle = rgba(SILK, busy); ell(c, hp[0], hp[1], 2.4, 2.4); c.fill();
+  }
+
+  roadRing(c, cx, cy, busy, back) {                  // busy: a road round it, far side then near side
+    const rx = 54, ry = 15, ang = reduced ? 35 : (this.t * (this.mood === "working" ? 300 : 160)) % 360;
+    c.save(); c.translate(cx, cy + 22); c.rotate(rad(-8));
+    c.beginPath(); c.ellipse(0, 0, rx, ry, 0, back ? Math.PI : 0, back ? TAU : Math.PI);
+    pen(c, `rgba(44,48,53,${0.95 * busy})`, 6.4, "butt"); c.stroke();
+    pen(c, rgba(WHITE, 0.7 * busy), 0.9, "butt"); c.setLineDash([5, 4]); c.lineDashOffset = reduced ? 0 : this.t * 40; c.stroke(); c.setLineDash([]);
+    const at = (d) => [rx * Math.cos(rad(d)), ry * Math.sin(rad(d))];
+    for (let i = 0; i < 22; i++) {
+      const p = at(ang - i * 6), q = at(ang - (i + 1) * 6);
+      if ((p[1] + q[1] < 0) === back) { pen(c, rgba("#FF2A26", busy * (1 - i / 22)), 2.6); line(c, p, q); }
+    }
+    const hp = at(ang);
+    if ((hp[1] < 0) === back) {
+      c.fillStyle = rgba(LAMP, 0.35 * busy); ell(c, hp[0], hp[1], 6.5, 6.5); c.fill();
+      c.fillStyle = `rgba(255,255,255,${busy})`; ell(c, hp[0], hp[1], 2.6, 2.6); c.fill();
     }
     c.restore();
   }
 
-  charge(c, cx, cy, busy) {                          // thinking: strands drawn in, quivering
-    const n = 10;
-    for (let i = 0; i < n; i++) {
-      const f = (this.t * 0.7 + i / n) % 1, ang = i * (TAU / n) + this.t * 0.3;
-      const r0 = 62 * (1 - f) + 30, r1 = 62 * (1 - f) + 18, a = busy * Math.min(1, f * 2) * (1 - f) * 2;
-      const mr = (r0 + r1) / 2, wob = 2.5 * Math.sin(this.t * 20 + i);
-      c.beginPath();
-      c.moveTo(cx + r0 * Math.cos(ang), cy + r0 * Math.sin(ang) * 0.85);
-      c.quadraticCurveTo(cx + mr * Math.cos(ang) + wob, cy + mr * Math.sin(ang) * 0.85 - wob,
-        cx + r1 * Math.cos(ang), cy + r1 * Math.sin(ang) * 0.85);
-      pen(c, rgba(i % 2 ? SILK : this.glow, a), 1); c.stroke();
+  lights(c, cx, cy, busy) {                          // thinking: headlights run along the contours
+    for (let q = 1; q < 5; q++) {
+      const dir = q % 2 ? 1 : -1, head = dir * this.t * (2 - q * 0.2) + q * 2.1;
+      const at = (a) => { const r = this.contour(q, a); return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; };
+      for (let i = 0; i < 7; i++) { const a = head - dir * i * 0.07; pen(c, rgba(RED, busy * (1 - i / 7)), 1.8); line(c, at(a), at(a - dir * 0.07)); }
+      const p = at(head); c.fillStyle = rgba(LAMP, busy); ell(c, p[0], p[1], 1.9, 1.9); c.fill();
     }
   }
 
-  orb(c, cx, cy, orb, back) {                        // hover: a ball of web orbits it
-    const rx = 48, ry = 11;
-    for (let i = 0; i < 5; i++) {
-      const a = this.t * 6 - i * 0.18, x = rx * Math.cos(a), y = ry * Math.sin(a);
+  orb(c, cx, cy, orb, back) {                        // pointed at: one headlight circles it
+    for (let i = 6; i >= 0; i--) {
+      const a = this.t * 5 - i * 0.14, x = 50 * Math.cos(a), y = 12 * Math.sin(a);
       if ((y < 0) !== back) continue;
       const px = cx + x, py = cy + 24 + y;
-      if (i === 0) {
-        c.fillStyle = rgba(this.glow, 0.3 * orb); ell(c, px, py, 8, 8); c.fill();
-        pen(c, rgba(SILK, orb), 0.8, "butt");
-        for (let k = 0; k < 4; k++) {
-          const g = Math.PI * k / 4 + this.t * 3;
-          line(c, [px - 4 * Math.cos(g), py - 4 * Math.sin(g)], [px + 4 * Math.cos(g), py + 4 * Math.sin(g)]);
-        }
-        ell(c, px, py, 2.6, 2.6); c.stroke();
-      } else {
-        c.fillStyle = rgba(SILK, 0.4 * (1 - i / 5) * orb); ell(c, px, py, 1.8 - i * 0.25, 1.8 - i * 0.25); c.fill();
-      }
+      if (i) { c.fillStyle = rgba("#FF2A26", (1 - i / 7) * orb); ell(c, px, py, 2.2 - i * 0.22, 2.2 - i * 0.22); c.fill(); continue; }
+      c.fillStyle = rgba(LAMP, 0.3 * orb); ell(c, px, py, 7, 7); c.fill();
+      c.fillStyle = `rgba(255,255,255,${orb})`; ell(c, px, py, 2.6, 2.6); c.fill();
     }
   }
 
-  strikeShot(c, since) {                             // a task finished: shoots a line of web
-    const start = this.freeHand()[1], end = [60 + 58, -14];
-    const grow = Math.min(1, since / 0.14);
-    const fade = since < 0.5 ? 1 : Math.max(0, 1 - (since - 0.5) / (STRIKE_S - 0.5));
-    const tip = [start[0] + (end[0] - start[0]) * grow, start[1] + (end[1] - start[1]) * grow];
-    drawWeb(c, start, tip, fade, 3 * (1 - grow), 1.8);
-    if (grow >= 1) webSplat(c, end, 9, fade, Math.floor(this.strikeT * 1000));
+  strikeRoad(c, since) {                             // a task finished: a road runs out and plants a sign
+    const start = this.freeHand()[1], end = [112, 12], grow = Math.min(1, since / 0.22);
+    const fade = since < 0.7 ? 1 : Math.max(0, 1 - (since - 0.7) / (STRIKE_S - 0.7));
+    drawRoad(c, start, end, grow, fade, 5, 6);
+    const k = clamp((since - 0.2) / 0.16) * 11;
+    if (k <= 0 || fade <= 0) return;
+    c.save(); c.translate(end[0], end[1]); c.globalAlpha = fade;
+    poly(c, [[0, -k], [k, 0], [0, k], [-k, 0]], true); pen(c, rgba(INKC), k * 0.22); c.stroke(); c.fillStyle = GOLD; c.fill();
+    emblem(c, k * 0.95, rgba(INKC), rgba(INKC));
+    c.restore();
   }
 
-  shieldHex(c, cx, cy, f) {                          // guarding: a gold hex pulses out
-    let r, a;
-    if (reduced) { r = 54; a = 0.6 * (1 - f); } else { const e = 1 - (1 - f) ** 3; r = 44 + 16 * e; a = (1 - f) ** 1.5; }
-    const hexa = [];
-    for (let i = 0; i < 6; i++) hexa.push([cx + r * Math.cos(rad(60 * i + 30)), cy + r * 0.92 * Math.sin(rad(60 * i + 30))]);
-    poly(c, hexa, true); c.fillStyle = rgba(GOLD, 0.08 * a); c.fill();
-    pen(c, rgba(GOLD, 0.9 * a), 2); c.stroke();
-    poly(c, hexa.map(([x, y]) => [cx + (x - cx) * 0.82, cy + (y - cy) * 0.82]), true);
-    pen(c, rgba("#FFE9A8", 0.45 * a), 1, "butt"); c.stroke();
+  shieldSign(c, cx, cy, f) {                         // a warning sign opens round it: it asked first
+    let r = 58, a = 0.6 * (1 - f);
+    if (!reduced) { r = 46 + 16 * (1 - (1 - f) ** 3); a = (1 - f) ** 1.5; }
+    const sign = (k) => poly(c, [[cx, cy - r * k], [cx + r * k, cy], [cx, cy + r * k], [cx - r * k, cy]], true);
+    sign(1); c.fillStyle = rgba(GOLD, 0.1 * a); c.fill(); pen(c, rgba(GOLD, 0.95 * a), 3); c.stroke();
+    sign(0.9); pen(c, rgba(GOLD, 0.5 * a), 1); c.stroke();
   }
 
   zzz(c, cx, cy) {
     for (let i = 0; i < 3; i++) {
       const ph = (this.t * (reduced ? 0 : 0.3) + i / 3) % 1;
       c.font = `600 ${((7 + 4 * ph) | 0) * 1.333}px "Segoe UI Variable Display", "Segoe UI"`;
-      c.fillStyle = `rgba(150,160,190,${0.9 * (1 - ph)})`;
+      c.fillStyle = `rgba(176,172,163,${0.9 * (1 - ph)})`;
       c.fillText("z", cx + 32 + 10 * ph, cy - 32 - 22 * ph);
     }
   }
@@ -497,7 +424,7 @@ class Face {
   badgeDot(c, n) {
     const txt = n < 100 ? String(n) : "99", wd = txt.length === 1 ? 18 : 24;
     c.beginPath(); c.roundRect(98 - wd / 2, 18, wd, 18, 9);
-    c.fillStyle = GOLD; c.fill(); pen(c, "rgb(12,18,40)", 2); c.stroke();
+    c.fillStyle = GOLD; c.fill(); pen(c, "rgb(18,20,23)", 2); c.stroke();
     c.font = '600 10.7px "Segoe UI Variable Text", "Segoe UI"';
     c.fillStyle = "rgb(40,26,0)"; c.textAlign = "center"; c.textBaseline = "middle";
     c.fillText(txt, 98, 27.5);
@@ -506,9 +433,9 @@ class Face {
 
   pill(c, text) {
     c.beginPath(); c.roundRect(2, 108, 42, 18, 9);
-    c.fillStyle = "rgba(12,18,40,.94)"; c.fill(); pen(c, rgba(CYAN, 0.25), 1); c.stroke();
+    c.fillStyle = "rgba(18,20,23,.94)"; c.fill(); pen(c, rgba(WHITE, 0.25), 1); c.stroke();
     c.font = '600 10.7px "Segoe UI Variable Text", "Segoe UI"';
-    c.fillStyle = CYAN; c.textAlign = "center"; c.textBaseline = "middle";
+    c.fillStyle = WHITE; c.textAlign = "center"; c.textBaseline = "middle";
     c.fillText(text, 23, 117.5);
     c.textAlign = "start"; c.textBaseline = "alphabetic";
   }

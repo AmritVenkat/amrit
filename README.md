@@ -335,24 +335,24 @@ touge timer 25 "DBMS assignment"   # focus timer; stop / status; --no-focus keep
 touge voice test                   # 4 s mic check: shows what Whisper heard
 ```
 
-The robot is called **Touge** (the name shows on the robot, the window, the menu, phone alerts and in chat; the command is `touge`; the old `amrit` command still works and the data folder is still `~/.amrit`). Touge is a masked web-slinger hanging upside down from its silk thread: boots together round the thread, knees out, one hand gripping the line and the other hanging free, in a crimson and graphite webbed suit with big lens eyes and its own hex-web emblem. Every light takes the mood colour. An original design, not any film's character. When it starts, it shoots a line of web. Click it and the menu fans out as a ring of HUD buttons (no dropdown): Open Touge, Chat, Inbox, Forecast, Profile, Vault, Activity, Access, Hide, Quit on the outer ring, Focus, Talk, Quick note and Local only on the inner one. Arrow keys and Enter work too. Drag it anywhere and it remembers the spot. It is only a face for the daemon, so closing it stops
+The robot is called **Touge** (the name shows on the robot, the window, the menu, phone alerts and in chat; the command is `touge`; the old `amrit` command still works and the data folder is still `~/.amrit`). Touge (峠, a mountain pass) is a rider's full-face helmet: black shell with the mountain-road emblem on the brow, racing-red jaw, two headlight eyes behind the visor, a red scarf in the wind and one glove, with map contour lines behind it. The headlights take the mood colour. An original design. When it starts, it sends a mountain road up the screen. Click it and the menu fans out as a ring of HUD buttons (no dropdown): Open Touge, Chat, Inbox, Forecast, Profile, Vault, Activity, Access, Hide, Quit on the outer ring, Focus, Talk, Quick note and Local only on the inner one. Arrow keys and Enter work too. Drag it anywhere and it remembers the spot. It is only a face for the daemon, so closing it stops
 nothing.
 
-**While it works you can see it.** Thinking draws silk strands in that quiver round it;
-working spins a ring of silk fast while its legs tap. A small chip
+**While it works you can see it.** Thinking runs small headlights along the contour
+lines; working puts a road round it with a car on it. A small chip
 next to it says the current step in plain words with a seconds counter ("Searching the web:
 hackathons India · 4s", "Writing the answer"). It turns into "Done" and fades out when the
-work ends, it raises a front leg and shoots a strand of web up the screen, where it sticks with a
-splat (turn the screen-wide shot off with `[robot] lightning = false`). Click the chip to see every step.
+work ends, the glove points up and a red mountain road winds up the screen to a road sign
+(turn the screen-wide road off with `[robot] lightning = false`). Click the chip to see every step.
 
 **The Touge window** is a black HUD that replaces reading output in a terminal (`amrit
-robot`, then any menu item). It opens with a short title sequence (a spider drops on its thread and bounces, its eyes
-light up, it shoots web to the edges, a web spins out, TOUGE drops in; click or any key
+robot`, then any menu item). It opens with a short title sequence (a road draws itself up the
+emblem, the mountain lights up, TOUGE slides in; click or any key
 skips it). Tabs sit in a dock along the bottom:
 
 | Tab | What it shows |
 |---|---|
-| Core | Touge's reactor: a sphere of sparks that turns slowly on standby, with silk strands quivering onto it while thinking, hung in a slowly turning web, spins with an electric belt while working, ripples while answering, turns gold when something needs you. Around it: CPU, memory and battery, link status, today at a glance, live activity, and an Ask box |
+| Core | Touge's reactor: a sphere of sparks that turns slowly on standby, inside a tachometer ring and contour lines, revs while working, ripples while answering, turns gold when something needs you. Around it: CPU, memory and battery, link status, today at a glance, live activity, and an Ask box |
 | Activity | Every step Touge takes, live, grouped by request; "Problems" shows only failures |
 | Chat | Streaming answers with formatting; says when an answer stayed on this laptop |
 | Inbox | Hackathon and task cards with fit score, deadline, what Yes will do, Yes / No |
@@ -381,15 +381,15 @@ are gone.** Files left by the old unencrypted vault are encrypted and moved in w
 passcode. `.amrit` is not backed up for you: copy `vault\` (it is encrypted) to OneDrive or
 a USB drive now and then.
 
-His mood comes from the daemon: **idle** (blinks, glances around), **listening**,
-**thinking** / **working** (silk strands drawn in / a ring of silk spun fast, legs tapping),
-**needs you** (gold eyes, badge = cards waiting), **happy** (front legs wave, a hop), **worried**
+Her mood comes from the daemon: **idle** (blinks, glances around), **listening**,
+**thinking** / **working** (lights along the contour lines / a road with a car round it, leaning into corners),
+**needs you** (amber headlights, badge = cards waiting), **happy** (smiling lights, waves, a hop), **worried**
 (something due within a day or an error), **asleep** (night hours, focus mode, or daemon
-off; it hangs from a thread with legs tucked). A gold hex **shield** pulses when it asks before
-acting or a No is kept; hover over it and it dangles on a thread while a ball of web orbits; idle,
-its eyes glint now and then. Motion uses
+off; head down, lights off). An amber **warning sign** opens round it when it asks before
+acting or a No is kept; hover over it and one headlight circles it; idle,
+its headlights glint now and then. Motion uses
 damped springs so moods blend without jumps; with Windows "Show animations" off it keeps
-still and shows moods by color and face only (no web shots, glints or orb). It redraws at 30 fps while moving and drops
+still and shows moods by color and face only (no roads, glints or orb). It redraws at 30 fps while moving and drops
 to 6-12 fps at rest.
 
 **Local only** (menu or window switch) keeps everything on this laptop: chat uses the local

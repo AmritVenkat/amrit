@@ -105,7 +105,7 @@ ABOUT_BOT = """What Touge can do (and how):
 - Morning Drop each morning (hackathons, news, insights, today's plan) and an evening check-in.
   Scout finds hackathons and makes cards.
 - Robot: floating on the desktop; click for the ring menu (open tabs, Focus 25 min, quick note,
-  local only, hide for an hour); a status chip shows live steps; it shoots a web when a task
+  local only, hide for an hour); a status chip shows live steps; it sends a mountain road up the screen when a task
   finishes and reacts to Claude Code.
 - Claude Code: `touge hook install` (a Yes/No card) connects it; then ask "what is claude doing",
   or see the phone's side display.

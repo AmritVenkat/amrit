@@ -24,7 +24,7 @@ const ERRORS = {
   banned: "Too many failed tries. The laptop blocks this phone for 10 minutes.",
   not_allowed: "The laptop does not allow that from a phone.",
   bad_host: "Refused: that address is not a Tailscale address.",
-  bad_code_text: "That is not an Touge pairing link.",
+  bad_code_text: "That is not a Touge pairing link.",
   pair_refused: "The code is wrong or has expired. Run “touge phone app” again.",
   too_many_devices: "Too many phones are paired. On the laptop run “touge phone revoke <id>”.",
   bad_reply: "The laptop sent an answer the app could not read.",
@@ -35,10 +35,8 @@ const ERRORS = {
 };
 const explain = (code) => ERRORS[code] || `Something went wrong (${code}).`;
 
-// A web being spun: the loading mark. Static markup, never laptop data.
-const HEX = (r) => "M" + [0, 1, 2, 3, 4, 5].map((i) =>
-  `${(20 + r * Math.cos(i * Math.PI / 3)).toFixed(1)} ${(20 + r * Math.sin(i * Math.PI / 3)).toFixed(1)}`).join("L") + "Z";
-const SPIN = `<svg class="webspin" viewBox="0 0 40 40" role="img" aria-label="Loading"><path pathLength="100" d="M2 20H38M11 4.4L29 35.6M29 4.4L11 35.6${HEX(6)}${HEX(12)}${HEX(18)}"/></svg>`;
+// A mountain road being drawn: the loading mark. Static markup, never laptop data.
+const SPIN = `<svg class="roadspin" viewBox="0 0 40 40" role="img" aria-label="Loading"><path pathLength="100" d="M9 37C9 26 31 28 31 20S16 14 20 3"/></svg>`;
 
 // ---- offline cache ---------------------------------------------------------------------
 // The last successful answers, shown while the laptop is away. Storage may be missing or full:

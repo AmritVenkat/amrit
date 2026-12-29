@@ -76,7 +76,9 @@ def test_opening_page_matches_the_app():
     root = Path(__file__).resolve().parents[1]
     js = (root / "amrit/robot/ui/splash.js").read_text(encoding="utf-8")
     rs = (root / "desktop/src/main.rs").read_text(encoding="utf-8")
-    assert f'"{bot_name().upper()}"' in js and CREDIT in js and "prefers-reduced-motion" in js
+    html = (root / "amrit/robot/ui/splash.html").read_text(encoding="utf-8")
+    assert f"<title>{bot_name()}<" in html and "THE MOUNTAIN IS THE JOURNEY" in js
+    assert CREDIT in js and "prefers-reduced-motion" in js
     www = root / "android/app/src/main/assets/www"
     for f in ("splash.html", "splash.js"):
         assert (www / f).read_text(encoding="utf-8") == (root / "amrit/robot/ui" / f).read_text(encoding="utf-8"), f

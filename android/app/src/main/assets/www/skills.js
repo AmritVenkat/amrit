@@ -10,13 +10,13 @@ const svg = (tag, attrs = {}, text) => {
   return e;
 };
 const FLAME = `<svg class="flame" viewBox="0 0 120 120" aria-hidden="true">
-<path class="boom" d="M60 2l9 22 19-15-2 25 25-4-15 19 22 11-22 9 15 20-25-3 2 25-19-15-9 22-9-22-19 15 2-25-25 3 15-20L2 60l22-11L9 30l25 4-2-25 19 15z"/>
+<path class="boom" d="M60 3L117 60L60 117L3 60Z"/>
 <g class="fire"><path class="out" d="M62 20c3 18 24 26 24 50 0 18-12 30-27 30S33 89 33 72c0-13 7-20 12-27 1 8 4 12 9 14-3-16 0-28 8-39z"/>
 <path class="in" d="M60 58c2 10 14 14 14 27 0 9-6 15-14 15s-14-6-14-14c0-10 11-15 14-28z"/></g></svg>`;
 
 const STATUS = { learning: "Learning", planned: "Planned", paused: "Paused", done: "Done" };
 const ORDER = { learning: 0, planned: 1, paused: 2, done: 3 };
-const WHEEL = ["#E62A3B", "#4FA3FF", "#FFC83D", "#3FD68B", "#B57BFF", "#8A96C0"];
+const WHEEL = ["#E0262B", "#5FA8D3", "#F5B82E", "#4FBF8B", "#B49AE0", "#8F959C"];
 
 let data = null, dataAt = 0;
 let sheet = null;       // null | { add: true } | { id }
@@ -300,10 +300,10 @@ function ring(pct) {
 async function logTime(btn, s, minutes, extra = {}) {
   if (!up()) return false;
   N.vibrate(15);
-  btn.classList.remove("thwip");
+  btn.classList.remove("planted");
   void btn.offsetWidth;   // restart the burst
-  btn.classList.add("thwip");
-  return change(btn, "skill_log", { id: s.id, minutes, ...extra }, `Thwip! +${minutes} min`);
+  btn.classList.add("planted");
+  return change(btn, "skill_log", { id: s.id, minutes, ...extra }, `Logged. +${minutes} min`);
 }
 
 function skillCard(s, stale) {
