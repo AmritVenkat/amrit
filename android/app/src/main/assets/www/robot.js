@@ -1,19 +1,18 @@
-// Touge on the phone: a Japanese mecha helmet in white armour, 峠 on the forehead, amber eyes and
-// a cyan display behind the visor, one armoured hand, and a ring that shows how busy it is. The
-// same drawing as the laptop's robot (desktop/src/robot/face.rs), so keep the numbers in step.
-// The plates are in helmet.js.
+// The character on the phone: a helmet, one hand, and a ring that shows how busy it is. The same
+// drawing as the laptop's robot (desktop/src/robot/face.rs), so keep the numbers in step. Who it is,
+// with the plates and the colours, comes from helmet.js.
 "use strict";
 (() => {
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// ---- palette and poses (same values as face.rs) --------------------------------------
+// ---- the character and its poses (same values as face.rs) --------------------------------------
 
-const GOLD = "#FFB02E", CYAN = "#37D5E3", WHITE = "#F4F4F0", SLATE = "#141C22", STEEL = "#8D99A1", INKC = [9, 13, 16];
-const GLOW = {
-  idle: GOLD, listening: "#5DF2C8", thinking: "#BFEFFF", working: CYAN,
-  needs_you: "#FF8A1F", happy: "#FFE08A", worried: "#FF6B4A", asleep: "#66747D",
-};
-const H = window.Helmet;
+let H, GLOW;
+function wear() {
+  H = window.Hero.now;
+  GLOW = Object.fromEntries(["idle", "listening", "thinking", "working", "needs_you", "happy", "worried", "asleep"].map((m, i) => [m, H.glow[i]]));
+}
+wear();
 const POSE = {
   idle: [1.00, 1.00, 0.0, 0.0, 0.0], listening: [1.15, 1.05, 0.0, -0.2, 0.0],
   thinking: [0.55, 1.10, -0.5, -0.6, 0.0], working: [0.60, 1.10, 0.0, 0.3, 0.0],
@@ -56,24 +55,47 @@ function poly(c, pts, close = false) {
 
 function box(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2)); }
 
-function kanji(c, size, col) {                       // 峠, `size` wide, centred on 0,0
-  c.save(); c.scale(size / 1000, size / 1000); c.translate(-500, -500);
-  c.fillStyle = col; c.fill(H.KANJI);
-  c.restore();
+// What the character sends out when something is finished, from a towards b (grow 0..1 of the way).
+// It may swing `bend` to each side; `t` moves the lightning. The same as `throw` in face.rs.
+function send(c, a, b, grow, alpha, width, bend, t) {
+  if (alpha <= 0 || grow <= 0) return;
+  grow = Math.min(1, grow);
+  const dx = b[0] - a[0], dy = b[1] - a[1], n = Math.hypot(dx, dy) || 1;
+  const at = (u, off) => [a[0] + dx * u - dy / n * off, a[1] + dy * u + dx / n * off];
+  const draw = (pts, col, a_, w, cap) => { poly(c, pts); pen(c, rgba(col, a_ * alpha), w, cap); c.stroke(); };
+  if (H.shot === "road") {                           // slate between two lit edges, with a dashed centre line
+    const pts = Array.from({ length: 49 }, (_, i) => { const u = i / 48 * grow; return at(u, bend * Math.sin(u * TAU * 1.5) * (1 - (2 * u - 1) ** 4)); });
+    draw(pts, H.ink, 0.55, width * 1.35); draw(pts, H.accent, 1, width); draw(pts, "#1B262D", 1, width * 0.7);
+    c.setLineDash([width, width * 0.8]); draw(pts, H.light, 0.9, width * 0.12, "butt"); c.setLineDash([]);
+  } else if (H.shot === "web") {                     // a thread that snaps tight, two finer ones wound round it
+    const strand = (amp, turns) => Array.from({ length: 33 }, (_, i) => { const u = i / 32; return at(u * grow, bend * (1 - grow) * Math.sin(u * Math.PI) + amp * Math.sin(u * Math.PI * turns)); });
+    const mid = strand(0, 1);
+    draw(mid, H.ink, 0.4, width * 0.75); draw(mid, H.accent, 0.55, width * 0.5); draw(mid, H.light, 1, width * 0.24);
+    for (const side of [-1, 1]) draw(strand(side * width * 0.42, 9), H.light, 0.75, width * 0.1);
+  } else {                                           // lightning: a new crooked path a few times a second, two forks
+    let seed = ((t * 9 | 0) + 3) * 48271 % 2147483647;
+    const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647, pts = [a], forks = [], steps = 9;
+    for (let i = 1; i <= steps && i / steps <= grow + 0.001; i++) pts.push(i === steps ? b : at(i / steps, (rand() * 1.1 - 0.55) * bend));
+    for (const k of [3, 6]) if (k + 1 < pts.length) {
+      const side = rand() < 0.5 ? -1 : 1, u = k / steps;
+      forks.push([pts[k], at(u + 0.08, side * bend * 0.6), at(u + 0.13, side * bend * 0.95)]);
+    }
+    for (const [col, a_, k] of [[H.ink, 0.35, 1], [H.accent, 0.45, 0.72], [H.accent, 1, 0.36], ["#FFFFFF", 1, 0.16]]) {
+      draw(pts, col, a_, width * k);
+      for (const f of forks) draw(f, col, a_, width * k * 0.55);
+    }
+  }
 }
 
-// A mountain road at night: slate between two lit edges, with a dashed centre line, winding from a towards b.
-function drawRoad(c, a, b, grow, alpha, width, bend) {
-  if (alpha <= 0 || grow <= 0) return;
-  const dx = b[0] - a[0], dy = b[1] - a[1], n = Math.hypot(dx, dy) || 1, pts = [];
-  for (let i = 0; i <= 48; i++) {
-    const u = i / 48 * Math.min(1, grow), off = bend * Math.sin(u * TAU * 1.5) * (1 - (2 * u - 1) ** 4);
-    pts.push([a[0] + dx * u - dy / n * off, a[1] + dy * u + dx / n * off]);
-  }
-  poly(c, pts); pen(c, rgba(INKC, 0.55 * alpha), width * 1.35); c.stroke();
-  pen(c, rgba(CYAN, alpha), width); c.stroke();
-  pen(c, rgba("#1B262D", alpha), width * 0.7); c.stroke();
-  pen(c, rgba(WHITE, 0.9 * alpha), width * 0.12, "butt"); c.setLineDash([width, width * 0.8]); c.stroke(); c.setLineDash([]);
+function sign(c, x, y, r, alpha) {                   // the sign planted at the end of it, with the character's mark
+  if (alpha <= 0 || r <= 0) return;
+  c.save(); c.translate(x, y); c.scale(r, r); c.globalAlpha = alpha;
+  pen(c, rgba(H.ink), 0.22); c.stroke(H.SIGN);
+  c.fillStyle = H.shot === "web" ? H.light : H.warm; c.fill(H.SIGN);
+  c.save(); c.scale(0.84, 0.84); c.lineWidth = 0.06; c.stroke(H.SIGN); c.restore();
+  const k = (H.shot === "road" ? 0.95 : 1.15) / 1000;
+  c.scale(k, k); c.translate(-500, -500); c.fillStyle = rgba(H.ink); c.fill(H.MARK);
+  c.restore();
 }
 
 // ---- the face ------------------------------------------------------------------------
@@ -183,7 +205,7 @@ class Face {
 
     if (since >= 0 && since < 0.5) {                     // strike flash behind it
       const fa = 1 - since / 0.5, g = c.createRadialGradient(cx, cy - 10, 0, cx, cy - 10, 70);
-      g.addColorStop(0, rgba(WHITE, 0.45 * fa)); g.addColorStop(0.5, rgba(CYAN, 0.2 * fa)); g.addColorStop(1, rgba(CYAN, 0));
+      g.addColorStop(0, rgba(H.light, 0.45 * fa)); g.addColorStop(0.5, rgba(H.accent, 0.2 * fa)); g.addColorStop(1, rgba(H.accent, 0));
       c.fillStyle = g; ell(c, cx, cy - 10, 70, 66); c.fill();
     }
     const g = c.createRadialGradient(cx, cy, 0, cx, cy, 56);
@@ -195,9 +217,9 @@ class Face {
     if (orb > 0.01) this.orb(c, cx, cy, orb, true);
     this.pilot(c, bob + breathe, rest);
     if (orb > 0.01) this.orb(c, cx, cy, orb, false);
-    if (since >= 0 && since < STRIKE_S) this.strikeRoad(c, since);
+    if (since >= 0 && since < STRIKE_S) this.strikeShot(c, since);
     if (this.t - this.shieldT < SHIELD_S) this.shieldSign(c, cx, cy, (this.t - this.shieldT) / SHIELD_S);
-    if (this.privacy) { c.fillStyle = GOLD; ell(c, 16, 118, 2.6, 2.6); c.fill(); }   // local-only mode
+    if (this.privacy) { c.fillStyle = H.warm; ell(c, 16, 118, 2.6, 2.6); c.fill(); }   // local-only mode
     if (this.mood === "asleep") this.zzz(c, cx, cy);
     if (this.badge) this.badgeDot(c, this.badge);
     if (this.timerText) this.pill(c, this.timerText);
@@ -209,9 +231,10 @@ class Face {
   ring(c, cx, cy, busy) {
     const d = this.offline ? 0.55 : 1, t = reduced ? 0 : this.t;
     const arc = (r, from, sweep) => { c.beginPath(); c.arc(cx, cy, r, rad(Math.min(from, from + sweep)), rad(Math.max(from, from + sweep))); };
-    ell(c, cx, cy, 44, 44); c.fillStyle = rgba(SLATE, 0.62); c.fill(); pen(c, rgba(STEEL, 0.6 * d), 0.8, "butt"); c.stroke();
-    c.fillStyle = rgba(STEEL, 0.7 * d);
-    for (const side of [-1, 1]) for (let i = 0; i < 9; i += 2) c.fillRect(cx + side * 42 - 3.9 + (i % 3) * 2.6, cy - 3.9 + ((i / 3) | 0) * 2.6, 2.6, 2.6);
+    ell(c, cx, cy, 44, 44); c.fillStyle = rgba(H.slate, 0.62); c.fill(); pen(c, rgba(H.steel, 0.6 * d), 0.8, "butt"); c.stroke();
+    c.save(); c.translate(cx, cy);
+    for (const row of H.back) H.shapes(c, [row], (col) => rgba(col, 0.7 * d * (row[1] ? 0.6 : 1)));
+    c.restore();
     const turn = t * (10 + 80 * busy);
     pen(c, rgba(this.glow, (0.55 + 0.4 * busy) * d), 1.8, "butt");
     for (const k of [0, 180]) { arc(47.5, turn + k + 200, 50 + 30 * busy); c.stroke(); }
@@ -224,7 +247,7 @@ class Face {
       }
     } else {
       const head = reduced ? 35 : this.t * 300, a = rad(head);
-      for (let i = 0; i < 8; i++) { pen(c, rgba(GOLD, busy * (1 - i / 8)), 2.4, "butt"); arc(52.5, head - i * 12, -12.5); c.stroke(); }
+      for (let i = 0; i < 8; i++) { pen(c, rgba(H.warm, busy * (1 - i / 8)), 2.4, "butt"); arc(52.5, head - i * 12, -12.5); c.stroke(); }
       ell(c, cx + 52.5 * Math.cos(a), cy + 52.5 * Math.sin(a), 2.4, 2.4); c.fillStyle = `rgba(255,255,255,${busy})`; c.fill();
     }
   }
@@ -246,7 +269,7 @@ class Face {
       h = [h[0] + (wh[0] - h[0]) * w, h[1] + (wh[1] - h[1]) * w];
     }
     const r = clamp(sp.hraise.value);
-    if (r > 0.01) {                                   // points up: here comes the road
+    if (r > 0.01) {                                   // points up: here it comes
       e = [e[0] + (102 - e[0]) * r, e[1] + (72 - e[1]) * r];
       h = [h[0] + (108 - h[0]) * r, h[1] + (58 - h[1]) * r];
     }
@@ -254,7 +277,7 @@ class Face {
   }
 
   shade(col) { const d = this.offline ? 0.55 : 1; return rgba(hex(col).map((x) => x * d)); }
-  rim(a) { return rgba(mix(hex(WHITE), this.glow, 0.45), a * (this.offline ? 0.55 : 1)); }
+  rim(a) { return rgba(mix(hex(H.light), this.glow, 0.45), a * (this.offline ? 0.55 : 1)); }
 
   pilot(c, oy, rest) {
     const sq = this.sp.squash.value * 0.03;
@@ -266,25 +289,25 @@ class Face {
   }
 
   helmet(c) {
-    const lx = this.sp.look_x.value, ly = this.sp.look_y.value, d = this.offline ? 0.55 : 1, tone = (x) => this.shade(x);
+    const lx = this.sp.look_x.value, ly = this.sp.look_y.value, tone = (x) => this.shade(x);
     pen(c, this.rim(0.5), 3); c.stroke(H.EDGE);      // edge light
     H.draw(c, 0, H.GLASS - 1, tone);
     const v = c.createLinearGradient(0, -5, 0, 13);
-    v.addColorStop(0, "rgb(6,16,20)"); v.addColorStop(1, rgba([18 * d, 62 * d, 72 * d]));
+    v.addColorStop(0, H.glass[0]); v.addColorStop(1, tone(H.glass[1]));
     c.fillStyle = v; c.fill(H.VISOR);
     this.eyes(c, lx * 2.4, ly * 1.6);
     H.draw(c, H.GLASS + 1, H.PARTS, tone);
   }
 
-  eyes(c, dx, dy) {                                  // amber eyes in a cyan display
+  eyes(c, dx, dy) {
     const sp = this.sp, open = Math.max(0, sp.eye.value * (1 - this.blink));
     const col = this.offline ? [120, 130, 137] : this.t - this.flareT < 0.6 ? [255, 255, 255] : this.glow;
-    const awake = !this.offline && this.mood !== "asleep", glint = this.t < this.sparkUntil;
+    const awake = !this.offline && this.mood !== "asleep", glint = this.t < this.sparkUntil, [ex, ey] = H.eye_at;
     for (const side of [-1, 1]) {
       c.save();
       c.scale(-side, 1);                             // the shapes are drawn for the left eye
-      pen(c, rgba(awake ? CYAN : STEEL, awake ? 0.95 : 0.35), 0.95, "butt"); c.stroke(H.HUD);
-      c.translate(-10 - side * dx, 4.1 + dy);
+      pen(c, rgba(awake ? H.hud_pen[0] : H.steel, awake ? 0.95 : 0.35), H.hud_pen[1], "butt"); c.stroke(H.HUD);
+      c.translate(ex - side * dx, ey + dy);
       c.rotate(rad(-sp.tilt.value + 6 * sp.guard.value));
       if (this.mood === "happy") {
         poly(c, [[-5, 2.2], [0, -2.8], [5, 2.2]]);
@@ -296,7 +319,7 @@ class Face {
         halo.addColorStop(0, rgba(col, 0.55)); halo.addColorStop(1, rgba(col, 0));
         ell(c, 0, 0, 9, 6.5); c.fillStyle = halo; c.fill();
         for (const [k, tone] of [[1, col], [0.55, mix(col, [255, 255, 255], 0.75)]]) {
-          c.save(); c.scale(k * sp.eye_w.value, k * open * 1.12); c.translate(10, -4.1);
+          c.save(); c.scale(k * sp.eye_w.value, k * open * 1.12); c.translate(-ex, -ey);
           c.fillStyle = rgba(tone); c.fill(H.EYE); c.restore();
         }
       }
@@ -309,22 +332,20 @@ class Face {
     }
   }
 
-  gauntlet(c) {                                      // carbon fingers, white armour plate, a lit cuff
-    const [e, h] = this.freeHand(), ink = rgba(INKC);
+  gauntlet(c) {                                      // fingers, a plate over the back, a lit cuff, and what it holds
+    const [e, h] = this.freeHand(), ink = rgba(H.ink);
+    const tone = (col) => (col === "glow" ? rgba(this.glow, this.offline ? 0.55 : 1) : this.shade(col));
     c.save(); c.translate(h[0], h[1]); c.rotate(Math.atan2(h[1] - e[1], h[0] - e[0]) + Math.PI / 2);   // fingers point up
     const point = this.sp.hraise.value > 0.35;
-    const fingers = [-4.2, -1.4, 1.4, 4.2].map((x, i) => [[x, -1], [x * 1.25, -(point && i > 1 ? 3.5 : [8, 9.6, 9.2, 7.4][i])]]);
+    const fingers = [-4.2, -1.4, 1.4, 4.2].map((x, i) => [[x, -1], [x * 1.25, -(point && i > 1 ? 3.5 : H.fingers[i])]]);
     fingers.push([[-4, 3], [-8.6, -0.6]]);
     const palm = () => poly(c, [[-6.4, -3], [6.4, -3], [6.8, 3.6], [4.2, 8], [-4.2, 8], [-6.8, 3.6]], true);
-    for (const [tone, wide, edge] of [[this.rim(0.5), 5.8, 3.2], [ink, 4.4, 1.9], [this.shade("#525C64"), 2.8, 0]]) {
-      pen(c, tone, wide); for (const [a, b] of fingers) line(c, a, b);
-      if (edge) { palm(); pen(c, tone, edge); c.stroke(); }
+    H.shapes(c, H.behind, tone);
+    for (const [col, wide, edge] of [[this.rim(0.5), 5.8, 3.2], [ink, 4.4, 1.9], [this.shade(H.finger), 2.8, 0]]) {
+      pen(c, col, wide); for (const [a, b] of fingers) line(c, a, b);
+      if (edge) { palm(); pen(c, col, edge); c.stroke(); }
     }
-    palm(); c.fillStyle = this.shade(WHITE); c.fill();
-    poly(c, [[0, -3], [6.4, -3], [6.8, 3.6], [4.2, 8], [0, 8]], true); c.fillStyle = this.shade("#D3D8DA"); c.fill();
-    pen(c, ink, 1.3, "butt"); line(c, [-3.2, 1.8], [3.2, 1.8]);
-    poly(c, [[-6.4, 7.6], [6.4, 7.6], [7.4, 13], [-7.4, 13]], true); pen(c, ink, 1.8); c.stroke(); c.fillStyle = this.shade("#333B42"); c.fill();
-    pen(c, rgba(this.glow, this.offline ? 0.55 : 1), 1.4, "butt"); line(c, [-5, 10.4], [5, 10.4]);
+    H.shapes(c, H.hand, tone);
     c.restore();
   }
 
@@ -333,30 +354,27 @@ class Face {
       const a = this.t * 5 - i * 0.14, x = 50 * Math.cos(a), y = 12 * Math.sin(a);
       if ((y < 0) !== back) continue;
       const px = cx + x, py = cy + 24 + y;
-      if (i) { c.fillStyle = rgba(CYAN, (1 - i / 7) * orb); ell(c, px, py, 2.2 - i * 0.22, 2.2 - i * 0.22); c.fill(); continue; }
-      c.fillStyle = rgba(CYAN, 0.35 * orb); ell(c, px, py, 7, 7); c.fill();
+      if (i) { c.fillStyle = rgba(H.accent, (1 - i / 7) * orb); ell(c, px, py, 2.2 - i * 0.22, 2.2 - i * 0.22); c.fill(); continue; }
+      c.fillStyle = rgba(H.accent, 0.35 * orb); ell(c, px, py, 7, 7); c.fill();
       c.fillStyle = `rgba(255,255,255,${orb})`; ell(c, px, py, 2.6, 2.6); c.fill();
     }
   }
 
-  strikeRoad(c, since) {                             // a task finished: a road runs out and plants a sign
-    const start = this.freeHand()[1], end = [112, 12], grow = Math.min(1, since / 0.22);
+  strikeShot(c, since) {                             // a task finished: a road, a thread or lightning, and a sign
+    const start = this.freeHand()[1], end = [112, 14], grow = Math.min(1, since / 0.22);
     const fade = since < 0.7 ? 1 : Math.max(0, 1 - (since - 0.7) / (STRIKE_S - 0.7));
-    drawRoad(c, start, end, grow, fade, 5, 6);
-    const k = clamp((since - 0.2) / 0.16) * 11;
-    if (k <= 0 || fade <= 0) return;
-    c.save(); c.translate(end[0], end[1]); c.globalAlpha = fade;
-    poly(c, [[0, -k], [k, 0], [0, k], [-k, 0]], true); pen(c, rgba(INKC), k * 0.22); c.stroke(); c.fillStyle = GOLD; c.fill();
-    kanji(c, k * 0.95, rgba(INKC));
-    c.restore();
+    send(c, start, end, grow, fade, 5, 6, since);
+    sign(c, end[0], end[1], clamp((since - 0.2) / 0.16) * 11, fade);
   }
 
   shieldSign(c, cx, cy, f) {                         // a warning sign opens round it: it asked first
     let r = 58, a = 0.6 * (1 - f);
     if (!reduced) { r = 46 + 16 * (1 - (1 - f) ** 3); a = (1 - f) ** 1.5; }
-    const sign = (k) => poly(c, [[cx, cy - r * k], [cx + r * k, cy], [cx, cy + r * k], [cx - r * k, cy]], true);
-    sign(1); c.fillStyle = rgba(GOLD, 0.1 * a); c.fill(); pen(c, rgba(GOLD, 0.95 * a), 3); c.stroke();
-    sign(0.9); pen(c, rgba(GOLD, 0.5 * a), 1); c.stroke();
+    for (const [k, w, o] of [[1, 3, 0.95], [0.9, 1, 0.5]]) {
+      c.save(); c.translate(cx, cy); c.scale(r * k, r * k);
+      if (k === 1) { c.fillStyle = rgba(H.warm, 0.1 * a); c.fill(H.SIGN); }
+      pen(c, rgba(H.warm, o * a), w / (r * k)); c.stroke(H.SIGN); c.restore();
+    }
   }
 
   zzz(c, cx, cy) {
@@ -371,7 +389,7 @@ class Face {
   badgeDot(c, n) {
     const txt = n < 100 ? String(n) : "99", wd = txt.length === 1 ? 18 : 24;
     c.beginPath(); c.roundRect(98 - wd / 2, 18, wd, 18, 9);
-    c.fillStyle = GOLD; c.fill(); pen(c, "rgb(20,28,34)", 2); c.stroke();
+    c.fillStyle = H.warm; c.fill(); pen(c, "rgb(20,28,34)", 2); c.stroke();
     c.font = '600 10.7px "Segoe UI Variable Text", "Segoe UI"';
     c.fillStyle = "rgb(40,26,0)"; c.textAlign = "center"; c.textBaseline = "middle";
     c.fillText(txt, 98, 27.5);
@@ -380,9 +398,9 @@ class Face {
 
   pill(c, text) {
     c.beginPath(); c.roundRect(2, 108, 42, 18, 9);
-    c.fillStyle = "rgba(20,28,34,.94)"; c.fill(); pen(c, rgba(WHITE, 0.25), 1); c.stroke();
+    c.fillStyle = "rgba(20,28,34,.94)"; c.fill(); pen(c, rgba(H.light, 0.25), 1); c.stroke();
     c.font = '600 10.7px "Segoe UI Variable Text", "Segoe UI"';
-    c.fillStyle = WHITE; c.textAlign = "center"; c.textBaseline = "middle";
+    c.fillStyle = H.light; c.textAlign = "center"; c.textBaseline = "middle";
     c.fillText(text, 23, 117.5);
     c.textAlign = "start"; c.textBaseline = "alphabetic";
   }
@@ -415,6 +433,10 @@ window.AmritRobot = (canvas) => {
     face.blink = 0;
     draw();
   }
+  window.addEventListener("character", () => {      // the new one arrives with its own shot
+    wear(); face.strike();
+    if (running && reduced) still();
+  });
   return {
     set(mood, opts = {}) {
       face.setMood(mood);

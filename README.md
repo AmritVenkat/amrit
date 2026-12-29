@@ -335,7 +335,13 @@ touge timer 25 "DBMS assignment"   # focus timer; stop / status; --no-focus keep
 touge voice test                   # 4 s mic check: shows what Whisper heard
 ```
 
-The robot is called **Touge** (the name shows on the robot, the window, the menu, phone alerts and in chat; the command is `touge`; the old `amrit` command still works and the data folder is still `~/.amrit`). Touge (峠, a mountain pass) is a Japanese mecha helmet: white armour over carbon, 峠 on the forehead, two amber eyes in a cyan display behind the visor and one armoured hand, with a ring behind it that turns faster the busier it is. The eyes take the mood colour. An original design. When it starts, it sends a mountain road up the screen. Click it and the menu fans out as a ring of HUD buttons (no dropdown): Open Touge, Chat, Inbox, Forecast, Profile, Vault, Activity, Access, Hide, Quit on the outer ring, Focus, Talk, Quick note and Local only on the inner one. Arrow keys and Enter work too. Drag it anywhere and it remembers the spot. It is only a face for the daemon, so closing it stops
+**Who it is** is up to you: **Touge** (a white mecha helmet), **Akshaya** (a masked spider hero) or **Thor**
+(a winged helmet, with a hammer). One switch changes the name, the robot, the colours, the opening and the
+name it listens for, on the laptop and the phone together. Pick one by clicking the helmet in the window's
+top left corner, in the robot's menu, in the phone app's Settings, by asking ("switch to Thor"), or with
+`touge character thor`. The app icon and the commands keep the name Touge.
+
+At first the robot is called **Touge** (the name shows on the robot, the window, the menu, phone alerts and in chat; the command is `touge`; the old `amrit` command still works and the data folder is still `~/.amrit`). Touge (峠, a mountain pass) is a Japanese mecha helmet: white armour over carbon, 峠 on the forehead, two amber eyes in a cyan display behind the visor and one armoured hand, with a ring behind it that turns faster the busier it is. The eyes take the mood colour. An original design. When it starts, it sends a mountain road up the screen. Click it and the menu fans out as a ring of HUD buttons (no dropdown): Open Touge, Chat, Inbox, Forecast, Profile, Vault, Activity, Access, Hide, Quit on the outer ring, Focus, Talk, Quick note and Local only on the inner one. Arrow keys and Enter work too. Drag it anywhere and it remembers the spot. It is only a face for the daemon, so closing it stops
 nothing.
 
 **While it works you can see it.** Thinking runs a wave of ticks round the

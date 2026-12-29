@@ -1,5 +1,5 @@
 //! Touge desktop app (Tauri). Lives in the tray with the floating robot (robot.html, a small
-//! transparent always-on-top window). The Touge window runs the same page as the Qt app and is
+//! transparent always-on-top window). The window runs the same page as the Qt app and is
 //! destroyed when closed, so it uses no RAM until opened again.
 //! `--hidden` starts in the tray only, `--panel` also opens the window. A second launch opens it.
 //! `--music[=<open.spotify.com page>]` opens the window on its Music tab (music.rs).
@@ -38,7 +38,7 @@ const ALLOWED: &[&str] = &[
     "vault_remove", "vault_status", "vault_setup", "vault_unlock", "vault_lock", "vault_change",
     "job_list", "job_pause", "job_resume", "job_delete", "job_run",
     "skill_list", "skill_add", "skill_update", "skill_delete", "skill_log", "skill_unlog",
-    "skill_plan", "skill_milestone", "skill_resource",
+    "skill_plan", "skill_milestone", "skill_resource", "character",
 ];
 /// Opened with Explorer (shown, never run).
 const RUNNABLE: &[&str] = &[
@@ -226,12 +226,32 @@ async fn state_loop(app: AppHandle) {
         let st = daemon::call("robot_state", json!({})).await;
         let ok = st["type"] == "robot";
         if ok {
+            if st["character"].as_str().is_some_and(robot::set_look) {
+                dress(&app);
+            }
             robot::send(robot::Msg::State(st.clone()));
             let _ = app.emit("amrit://state", st);
         }
         robot::send(robot::Msg::Online(ok));
         tokio::time::sleep(Duration::from_secs(if ok { 3 } else { 6 })).await;
     }
+}
+
+/// Put the character's name where Windows shows it. The page and the robot change by themselves.
+fn dress(app: &AppHandle) {
+    let name = robot::look().name;
+    if let Some(w) = app.get_webview_window("panel") {
+        let _ = w.set_title(name);
+    }
+    if let Some(t) = app.tray_by_id("main") {
+        let _ = t.set_tooltip(Some(format!("{name}: built by Amrit")));
+    }
+}
+
+/// What a page must know before it draws: helmet.js reads __CHARACTER.
+fn page_start() -> String {
+    let l = robot::look();
+    format!("window.__CHARACTER = {}; window.__BOT = {}; window.__NO_INTRO = true;", json!(l.id), json!(l.name))
 }
 
 fn open_panel(app: &AppHandle) -> tauri::Result<()> {
@@ -261,12 +281,12 @@ fn open_panel_tab(app: &AppHandle, tab: Option<&'static str>) -> tauri::Result<(
                 let _ = w.eval(show_tab_js(t));
             }
         })
-        .title("Touge")
+        .title(robot::look().name)
         .additional_browser_args(BROWSER_ARGS)
         .inner_size(1180.0, 760.0)
         .min_inner_size(900.0, 600.0)
         .theme(Some(Theme::Dark))
-        .initialization_script("window.__BOT = 'Touge'; window.__NO_INTRO = true;")
+        .initialization_script(page_start())
         .on_navigation(move |url| {
             // only the app's own pages load here; web links open in your normal browser
             let local = url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost");
@@ -326,7 +346,8 @@ fn open_splash(app: &AppHandle) -> tauri::Result<()> {
     let Some(m) = app.primary_monitor()? else { return Ok(()) };
     SPLASH.fetch_add(1, Ordering::SeqCst);
     let w = WebviewWindowBuilder::new(app, "splash", WebviewUrl::App("splash.html".into()))
-        .title("Touge")
+        .title(robot::look().name)
+        .initialization_script(page_start())
         .additional_browser_args(BROWSER_ARGS)
         .decorations(false)
         .transparent(true)
@@ -426,7 +447,8 @@ fn open_note(app: &AppHandle) -> tauri::Result<()> {
         return w.set_focus();
     }
     WebviewWindowBuilder::new(app, "note", WebviewUrl::App("note.html".into()))
-        .title("Touge: quick note")
+        .title(format!("{}: quick note", robot::look().name))
+        .initialization_script(page_start())
         .inner_size(460.0, 64.0)
         .resizable(false)
         .maximizable(false)
@@ -458,13 +480,13 @@ fn quick_note(app: AppHandle, text: String) {
 }
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open Touge", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open the window", true, None::<&str>)?;
     let robot = MenuItem::with_id(app, "robot", "Show robot", true, None::<&str>)?;
     let intro = MenuItem::with_id(app, "intro", "Play the opening", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit the Touge app", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit the app", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &robot, &intro, &quit])?;
     let mut b = TrayIconBuilder::with_id("main")
-        .tooltip("Touge: built by Amrit")
+        .tooltip(format!("{}: built by Amrit", robot::look().name))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id.as_ref() {
@@ -526,6 +548,8 @@ fn main() {
         })
         .setup(|app| {
             let h = app.handle().clone();
+            // the last choice (amrit/naming.py writes it), so the first frame is already right
+            robot::set_look(std::fs::read_to_string(daemon::home().join("character")).unwrap_or_default().trim());
             tauri::async_runtime::spawn(watch_loop(h.clone()));
             tauri::async_runtime::spawn(state_loop(h.clone()));
             tauri::async_runtime::spawn(music::music_loop(h.clone()));

@@ -1,14 +1,13 @@
 "use strict";
 
-// ---- the bot's name: picked in Profile, cached so the intro can use it at once ----------
-let BOT = "Touge";
+// ---- the bot's name: it comes with the character (helmet.js), known before the first frame ----------
+let BOT = Hero.now.name;
 function cleanBot(n) {
   n = String(n || "").replace(/\s+/g, " ").trim().slice(0, 24);
   return /^[\p{L}\p{N}][\p{L}\p{N} .'\-]*$/u.test(n) ? n : "";
 }
 function applyBot(name) {
-  BOT = cleanBot(name) || "Touge";
-  try { localStorage.setItem("botName", BOT); } catch (e) { /* storage off: fine */ }
+  BOT = cleanBot(name) || Hero.now.name;
   document.title = BOT;
   const bw = document.getElementById("brandWord");
   if (bw) bw.textContent = BOT.toUpperCase();
@@ -29,10 +28,14 @@ function applyBot(name) {
     }));
   }
 }
-// window.__BOT is put in by the app before this script runs (see panel.py)
-try { applyBot(window.__BOT || localStorage.getItem("botName")); } catch (e) { applyBot(window.__BOT || ""); }
+function wear() {                         // CSS follows by itself, this is the rest
+  applyBot(Hero.now.name);
+  document.getElementById("introSub").textContent = Hero.now.tagline;
+  document.getElementById("brandMark").setAttribute("d", Hero.now.mark_d);
+}
+wear();
 window.applyBot = applyBot;
-// Touge app window. Everything from the daemon (mail, web pages, repo text) is untrusted:
+// The app window. Everything from the daemon (mail, web pages, repo text) is untrusted:
 // it is put on the page with textContent, or through md() (md.js), which escapes before formatting.
 
 let bridge = null;
@@ -119,7 +122,7 @@ function onWork(ev) {
 }
 function busy() { return Date.now() - live.last < 4000; }
 
-// ---- road effects ----------------------------------------------------------------
+// ---- the shot when work is done ----------------------------------------------------------------
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const NS = "http://www.w3.org/2000/svg";
 function shape(tag, attrs) {
@@ -129,8 +132,8 @@ function shape(tag, attrs) {
 }
 
 function strike() {
-  // a run of work finished: a road winds down from the top of the window to the reactor (or
-  // the brand mark) and plants a route sign there
+  // a run of work finished: a road winds down from the top of the window (or a thread snaps
+  // tight, or lightning comes down) to the reactor or the brand mark, and plants a sign there
   if (reduced.matches || document.hidden) return;
   const box = $("#strike");
   const onCore = $("#view-core").classList.contains("on");
@@ -138,12 +141,17 @@ function strike() {
   const [x1, y1] = onCore ? Core.center() : [orb.left + orb.width / 2, orb.bottom + 14];
   if (onCore) setTimeout(() => Core.flash(), 320);
   const x0 = x1 + 160 + Math.random() * innerWidth * 0.2, h = y1 + 20, w = x0 - x1, bend = Math.min(150, h * 0.5);
-  const d = `M${x0} -20C${x0} ${h * 0.3 - 20} ${x1 - bend} ${h * 0.15 - 20} ${x1 + w * 0.2 - bend * 0.4} ${h * 0.5 - 20}S${x1 + bend} ${h * 0.75 - 20} ${x1} ${y1}`;
+  const hero = Hero.now, at = (u, off) => `${x0 - w * u + off} ${(h * u - 20) | 0}`;
+  const d = {
+    road: `M${x0} -20C${x0} ${h * 0.3 - 20} ${x1 - bend} ${h * 0.15 - 20} ${x1 + w * 0.2 - bend * 0.4} ${h * 0.5 - 20}S${x1 + bend} ${h * 0.75 - 20} ${x1} ${y1}`,
+    web: `M${x0} -20L${x1} ${y1}`,
+    bolt: "M" + [0, 0.16, 0.3, 0.38, 0.55, 0.64, 0.82].map((u, i) => at(u, i % 2 ? -46 : i ? 30 : 0)).join("L") + `L${x1} ${y1}`,
+  }[hero.shot];
   const svg = shape("svg", {});
   for (const cls of ["road", "dash"]) svg.append(shape("path", { d, class: cls, pathLength: cls === "road" ? 100 : 40 }));
   const place = shape("g", { transform: `translate(${x1},${y1})` }), sign = shape("g", { class: "sign" });
-  sign.append(shape("rect", { x: -15, y: -15, width: 30, height: 30, rx: 4, transform: "rotate(45)" }),
-    shape("path", { d: "M0-12L7-1H-7ZM-9 2H9L7 6H2.2V12H-2.2V6H-7Z" }));
+  sign.append(shape("path", { d: hero.sign_d, class: "plate", transform: "scale(22)" }),
+    shape("path", { d: hero.mark_d, transform: `scale(${hero.shot === "road" ? 0.021 : 0.025}) translate(-500 -500)` }));
   place.append(sign);
   svg.append(place);
   box.replaceChildren(svg);
@@ -187,7 +195,7 @@ function renderLive() {
   const cw = $("#coreWord");
   cw.textContent = WORD[m];
   cw.className = "core-word" + (m === "needs" ? " gold" : m === "off" ? " off" : "");
-  let line = "The road is clear.";
+  let line = { road: "The road is clear.", web: "The web is quiet.", bolt: "The sky is calm." }[Hero.now.shot];
   if (st.offline) line = "The daemon isn't running. Start it from the robot's menu.";
   else if (b) line = live.text;
   else if (st.timer) line = "Focus · " + fmtLeft(st.timer.ends) + " left";
@@ -213,6 +221,7 @@ function refreshSetup() {
 }
 function onState(st) {
   live.state = st;
+  if (st.character) Hero.use(st.character);
   CoreHud.pending(st.pending || 0);
   CoreHud.link(st, setup);
   const c = $("#inboxCount");
@@ -224,6 +233,32 @@ function onState(st) {
   f.lastElementChild.textContent = st.timer ? `Stop focus (${fmtLeft(st.timer.ends)})` : "Focus 25 min";
   renderLive();
 }
+
+// ---- the character: the helmet in the corner opens it -------------------------------------
+const cast = $("#cast");
+function showCast(on) {
+  cast.hidden = !on;
+  $("#orb").setAttribute("aria-expanded", String(on));
+  if (on) cast.querySelector('[aria-pressed="true"]').focus();
+}
+function drawCast() {
+  cast.replaceChildren(...Hero.ids.map((id) => {
+    const h = Hero.get(id);
+    return el("button", { "aria-pressed": String(id === Hero.now.id), onclick: () => become(id) },
+      el("img", { src: `logo-${id}.svg`, alt: "" }), el("b", { text: h.name }), el("span", { text: h.tagline }));
+  }));
+}
+async function become(id) {
+  showCast(false);
+  if (id === Hero.now.id || !bridge) return;
+  const r = await once("character", { set: id });
+  if (r.type === "character") Hero.use(r.now);
+}
+$("#orb").onclick = () => showCast(cast.hidden);
+addEventListener("pointerdown", (e) => { if (!cast.hidden && !cast.contains(e.target) && !$("#orb").contains(e.target)) showCast(false); });
+addEventListener("keydown", (e) => { if (e.key === "Escape" && !cast.hidden) { showCast(false); $("#orb").focus(); } });
+addEventListener("character", () => { wear(); drawCast(); Core.recolor(); renderLive(); strike(); });
+drawCast();
 
 // ---- activity ---------------------------------------------------------------------------
 const STEP_ICON = {

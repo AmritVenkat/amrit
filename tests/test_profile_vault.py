@@ -246,7 +246,7 @@ def test_db_path_adopts_old_database():
     assert not old.exists()
 
 
-def test_bot_name_is_fixed():
+def test_bot_name_comes_only_from_the_character():
     from amrit import profile
     from amrit.naming import CREDIT, bot_name
 
@@ -313,7 +313,7 @@ def test_hooks_are_recognised_under_both_command_names():
 
 
 def test_page_and_desktop_app_show_the_same_name():
-    """The name is typed out where Python can't fill it in: they must all match bot_name()."""
+    """The first character's name is typed out where nothing has filled it in yet."""
     import re
     from pathlib import Path
 
@@ -324,7 +324,7 @@ def test_page_and_desktop_app_show_the_same_name():
     title = re.search(r'id="introTitle".*?</h1>', html)[0]
     assert "".join(re.findall(r"<span>(.)</span>", title)) == name.upper()
     assert f'id="brandWord">{name.upper()}<' in html
-    for f in ("desktop/src/main.rs", "desktop/src/robot/mod.rs", "desktop/tauri.conf.json",
+    for f in ("desktop/tauri.conf.json",
               "android/app/src/main/res/values/strings.xml",
               "android/app/src/main/assets/www/index.html"):
         text = (root / f).read_text(encoding="utf-8")

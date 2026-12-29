@@ -5,6 +5,7 @@
 <meta http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self' file: qrc:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data:; font-src 'self' file:; connect-src 'none'">
 <title>Touge</title>
+<script src="helmet.js"></script>
 <link rel="stylesheet" href="panel.css">
 <link rel="stylesheet" href="skills.css">
 <link rel="stylesheet" href="music.css">
@@ -13,18 +14,18 @@
 
 <!-- the opening: the helmet lands, then the name -->
 <div id="intro" aria-hidden="true">
-  <img class="intro-mark" src="logo.svg" alt="">
+  <img class="intro-mark mark" src="logo-touge.svg" alt="">
   <h1 class="intro-title" id="introTitle" aria-label="Touge"><span>T</span><span>O</span><span>U</span><span>G</span><span>E</span></h1>
-  <p class="intro-sub">The mountain is the journey.</p>
+  <p class="intro-sub" id="introSub">The mountain is the journey.</p>
   <p class="intro-credit">Built by Amrit</p>
   <button class="intro-skip" id="introSkip">Skip</button>
 </div>
 
 <header class="top">
   <div class="brand">
-    <div class="orb" id="orb"><img src="logo.svg" alt=""></div>
+    <button class="orb" id="orb" title="Change the character" aria-label="Change the character" aria-haspopup="true" aria-expanded="false"><img class="mark" src="logo-touge.svg" alt=""></button>
     <span class="word" id="brandWord">TOUGE</span>
-    <svg class="kanji" viewBox="16 24 968 964" aria-hidden="true"><path d="M16 136L16 752L104 752L104 136ZM16 752L440 752L440 664L16 664ZM352 136L352 752L440 752L440 136ZM184 24L184 752L272 752L272 24ZM656 8L656 416L744 416L744 8ZM656 256L936 256L936 168L656 168ZM448 424L984 424L984 336L448 336ZM528 608L920 608L920 520L528 520ZM680 520L680 992L768 992L768 520ZM687.6 723.1L923.1 864.4L968.4 788.9L732.9 647.6Z"/></svg>
+    <svg class="kanji" viewBox="0 0 1000 1000" aria-hidden="true"><path id="brandMark" d="M16 136L16 752L104 752L104 136ZM16 752L440 752L440 664L16 664ZM352 136L352 752L440 752L440 136ZM184 24L184 752L272 752L272 24ZM656 8L656 416L744 416L744 8ZM656 256L936 256L936 168L656 168ZM448 424L984 424L984 336L448 336ZM528 608L920 608L920 520L528 520ZM680 520L680 992L768 992L768 520ZM687.6 723.1L923.1 864.4L968.4 788.9L732.9 647.6Z"/></svg>
     <a class="credit" href="https://github.com/AmritVenkat">by Amrit</a>
     <span class="pill-link" id="linkPill">LINKING</span>
   </div>
@@ -240,6 +241,8 @@
   <button class="tab" data-tab="vault" role="tab"><i>&#xE8B7;</i><span>Vault</span></button>
   <button class="tab" data-tab="access" role="tab"><i>&#xE8D7;</i><span>Access</span></button>
 </nav>
+
+<div class="cast" id="cast" role="group" aria-label="Character" hidden></div>
 
 <div id="strike" aria-hidden="true"></div>
 

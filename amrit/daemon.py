@@ -26,7 +26,7 @@ from amrit.approvals import LAPTOP_ONLY, Approvals
 from amrit.deck import Deck
 from amrit.hub import ConnectorError, Hub, brief_text
 from amrit.humanize import humanize
-from amrit.naming import bot_name
+from amrit.naming import CHARACTERS, bot_name, character, set_character
 from amrit.scout import Scout
 from amrit.keys import KeyStore
 from amrit.llm import ModelError
@@ -858,7 +858,7 @@ class Daemon:
                      f"{self.cfg.whisper_model} on this laptop; spoken answers "
                      f"{'on' if self.cfg.voice_speak else 'off'})"
                      if self.cfg.voice_enabled else "Voice: off ([voice] enabled = false)")
-        lines.append('Hands-free: listening for "Touge"' + (
+        lines.append(f'Hands-free: listening for "{character().call}"' + (
             ", answers only the owner's voice" if self.cfg.wake_only_my_voice else "")
             if self.wake.on else "Hands-free: off (touge wake on)")
         claude = self.claude.view()
@@ -941,6 +941,29 @@ class Daemon:
     async def _m_voice_config(self, params, send, reader) -> None:
         await send({"type": "voice_config", "enabled": self.cfg.voice_enabled,
                     "hotkey": self.cfg.voice_hotkey, "speak": self.cfg.voice_speak})
+
+    async def set_character(self, who: str, by: str):
+        """The one switch behind every way to ask for it. Raises ValueError for an unknown one."""
+        was, now = character(), set_character(who)
+        if now != was:
+            self.log.emit("system", f"character: {was.name} is now {now.name}", trigger=by)
+            try:
+                await self.wake.renamed()
+            except (WakeError, ValueError, OSError) as e:
+                self.log.emit("error", f"wake word: {e}", ok=False, trigger="system")
+        return now
+
+    async def _m_character(self, params, send, reader) -> None:
+        """Which character is on, and with "set" the switch. Looks and name only, so no Yes card."""
+        if params.get("set") is not None:
+            try:
+                await self.set_character(str(params["set"]), str(params.get("by") or "you"))
+            except (ValueError, OSError) as e:
+                await send({"type": "error", "message": str(e)})
+                return
+        await send({"type": "character", "now": character().id, "all": [
+            {"id": c.id, "name": c.name, "tagline": c.tagline, "call": c.call}
+            for c in CHARACTERS.values()]})
 
     async def _m_wake_state(self, params, send, reader) -> None:
         await send(self.wake.state())
@@ -1687,7 +1710,8 @@ class Daemon:
             d = c["payload"].get("deadline")
             if d and d <= soon:
                 worried = True
-        await send({"type": "robot", "pending": self.approvals.pending_count(),
+        await send({"type": "robot", "character": character().id, "name": bot_name(),
+                    "pending": self.approvals.pending_count(),
                     "timer": self.timer_state(), "focus": self.focus_on,
                     "night": self.is_night(), "worried": worried, "privacy": self.router.privacy,
                     "wake": self.wake.on, "wake_voice": wake_module.voiceprint_path().is_file()})

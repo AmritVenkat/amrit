@@ -13,7 +13,8 @@ def test_written_helmet_files_match_the_plates():
 
 
 def test_pages_that_draw_the_helmet_load_it_first():
-    for page, user in (("amrit/robot/ui/splash.html", "splash.js"),
+    for page, user in (("amrit/robot/ui/splash.html", "splash.js"), ("amrit/robot/ui/panel.html", "panel.css"),
+                       ("amrit/robot/ui/note.html", "<style>"),
                        ("android/app/src/main/assets/www/index.html", "robot.js")):
         html = (ROOT / page).read_text(encoding="utf-8")
         assert 0 < html.index("helmet.js") < html.index(user)

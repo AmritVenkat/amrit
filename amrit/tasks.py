@@ -111,7 +111,7 @@ earlier words. If it is about something else, ignore the earlier request."""
 
 # ---- does it look like one? ---------------------------------------------------
 
-_POLITE = (r"(?:(?:hey|hi|ok(?:ay)?|touge|akshaya|askhaya|amrit|please|pls|plz|now|just|can you|could you|"
+_POLITE = (r"(?:(?:hey|hi|ok(?:ay)?|touge|akshaya|thor|askhaya|amrit|please|pls|plz|now|just|can you|could you|"
            r"will you|i want (?:you|u) to|i need (?:you|u) to)\W+)*")
 _START = r"(?:^\W*" + _POLITE + r"|(?:,|;|\.|&|\band\b|\bthen\b)\s*(?:and |then |also )*" + _POLITE + ")"
 _CLAUDE = r"(?:claude|clade|cluade)(?: ?(?:ai|app|desktop))?"

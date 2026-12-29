@@ -1,32 +1,39 @@
-//! Touge's look and motion (amrit/robot/face.py is the Qt twin: same poses, springs, timings).
-//! A Japanese mecha helmet floating over the desktop: white armour over carbon, the pass (峠) on
-//! the forehead, amber eyes and a cyan display behind the visor, one armoured hand. Behind it
-//! turns a ring that shows how busy it is. The plates are in helmet.rs, written by
-//! scripts/make_helmet.py. Drawn in a 120x128 box, scaled to fit.
+//! The robot's look and motion (amrit/robot/face.py is the Qt twin: same poses, springs, timings).
+//! A head floating over the desktop, one hand, and behind them a disc with a ring that shows how
+//! busy it is. Who it is (Touge, Akshaya or Thor) is a `Look`: plates, colours and hand from
+//! helmet.rs, written by scripts/make_helmet.py. Only what it throws is drawn per character here
+//! (`throw`). Drawn in a 120x128 box, scaled to fit.
 
 use super::gfx::*;
-use super::helmet::{EYE, GLASS, HUD, KANJI, PLATES, VISOR};
+use super::helmet::{Look, Shape, Shot, GLASS, LOOKS};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-pub const GOLD: &str = "#FFB02E";
-pub const CYAN: &str = "#37D5E3";
-pub const WHITE: &str = "#F4F4F0";
-const SLATE: &str = "#141C22";
-const STEEL: &str = "#8D99A1";
-const INK: Rgb = [9.0, 13.0, 16.0];
+static WHO: AtomicUsize = AtomicUsize::new(0);
+
+/// The character on show.
+pub fn look() -> &'static Look {
+    &LOOKS[WHO.load(Ordering::Relaxed)]
+}
+
+/// The one the robot's menu offers.
+pub fn next_look() -> &'static Look {
+    &LOOKS[(WHO.load(Ordering::Relaxed) + 1) % LOOKS.len()]
+}
+
+/// Switch to another character. True when it changed.
+pub fn set_look(id: &str) -> bool {
+    match LOOKS.iter().position(|l| l.id == id) {
+        Some(i) => WHO.swap(i, Ordering::Relaxed) != i,
+        None => false,
+    }
+}
+
 const STRIKE_S: f32 = 1.1;
 const SHIELD_S: f32 = 1.4;
 
 fn glow(m: &str) -> &'static str {
-    match m {
-        "listening" => "#5DF2C8",
-        "thinking" => "#BFEFFF",
-        "needs_you" => "#FF8A1F",
-        "happy" => "#FFE08A",
-        "worried" => "#FF6B4A",
-        "asleep" => "#66747D",
-        "working" => CYAN,
-        _ => GOLD,
-    }
+    const MOODS: [&str; 8] = ["idle", "listening", "thinking", "working", "needs_you", "happy", "worried", "asleep"];
+    look().glow[MOODS.iter().position(|&x| x == m).unwrap_or(0)]
 }
 
 /// eye openness, eye width, look x, look y, tilt
@@ -98,10 +105,6 @@ impl Rng {
     pub fn range(&mut self, a: f32, b: f32) -> f32 {
         a + self.next() * (b - a)
     }
-}
-
-fn rect(x: f32, y: f32, s: f32) -> [P; 4] {
-    [(x, y), (x + s, y), (x + s, y + s), (x, y + s)]
 }
 
 pub struct Springs {
@@ -314,7 +317,7 @@ impl Face {
 
         if (0.0..0.5).contains(&since) {
             let fa = 1.0 - since / 0.5;
-            let g = radial(cx, cy - 10.0, 70.0, &[(0.0, col(hex(WHITE), 0.45 * fa)), (0.5, col(hex(CYAN), 0.2 * fa)), (1.0, col(hex(CYAN), 0.0))]);
+            let g = radial(cx, cy - 10.0, 70.0, &[(0.0, col(hex(look().light), 0.45 * fa)), (0.5, col(hex(look().accent), 0.2 * fa)), (1.0, col(hex(look().accent), 0.0))]);
             c.fill_shader(ell(cx, cy - 10.0, 70.0, 66.0), g);
         }
         let ga = if self.mood != "asleep" { 0.24 } else { 0.08 };
@@ -333,13 +336,13 @@ impl Face {
             self.orb(c, cx, cy, orb, false);
         }
         if (0.0..STRIKE_S).contains(&since) {
-            self.strike_road(c, since);
+            self.strike_shot(c, since);
         }
         if self.t - self.shield_t < SHIELD_S {
             self.shield_sign(c, cx, cy, (self.t - self.shield_t) / SHIELD_S);
         }
         if self.privacy {
-            c.fill(ell(16.0, 118.0, 2.6, 2.6), col(hex(GOLD), 1.0)); // local-only mode
+            c.fill(ell(16.0, 118.0, 2.6, 2.6), col(hex(look().warm), 1.0)); // local-only mode
         }
         if self.mood == "asleep" {
             self.zzz(c, cx, cy);
@@ -366,16 +369,19 @@ impl Face {
             }).collect();
             poly(&pts, false)
         };
-        c.fill(ell(cx, cy, 44.0, 44.0), col(hex(SLATE), 0.62));
-        c.stroke_butt(ell(cx, cy, 44.0, 44.0), col(hex(STEEL), 0.6 * d), 0.8);
-        for side in [-1.0f32, 1.0] {
-            for i in 0..9 {
-                if i % 2 == 0 {
-                    let (x, y) = ((i % 3) as f32 * 2.6, (i / 3) as f32 * 2.6);
-                    c.fill(poly(&rect(cx + side * 42.0 - 3.9 + x, cy - 3.9 + y, 2.6), true), col(hex(STEEL), 0.7 * d));
-                }
+        c.fill(ell(cx, cy, 44.0, 44.0), col(hex(look().slate), 0.62));
+        c.stroke_butt(ell(cx, cy, 44.0, 44.0), col(hex(look().steel), 0.6 * d), 0.8);
+        c.save();
+        c.translate(cx, cy);
+        for &(tone, width, pts) in look().back {
+            let tone = col(hex(tone), 0.7 * d * if width > 0.0 { 0.6 } else { 1.0 });
+            if width > 0.0 {
+                c.stroke_butt(poly(pts, false), tone, width);
+            } else {
+                c.fill(poly(pts, true), tone);
             }
         }
+        c.restore();
         let turn = t * (10.0 + 80.0 * busy);
         for k in [0.0f32, 180.0] {
             c.stroke_butt(arc(47.5, turn + k + 200.0, 50.0 + 30.0 * busy), col(self.glow, (0.55 + 0.4 * busy) * d), 1.8);
@@ -394,7 +400,7 @@ impl Face {
         } else {
             let head = if self.reduced { 35.0 } else { self.t * 300.0 };
             for i in 0..8 {
-                c.stroke_butt(arc(52.5, head - i as f32 * 12.0, -12.5), col(hex(GOLD), busy * (1.0 - i as f32 / 8.0)), 2.4);
+                c.stroke_butt(arc(52.5, head - i as f32 * 12.0, -12.5), col(hex(look().warm), busy * (1.0 - i as f32 / 8.0)), 2.4);
             }
             let a = head.to_radians();
             c.fill(ell(cx + 52.5 * a.cos(), cy + 52.5 * a.sin(), 2.4, 2.4), col([255.0; 3], busy));
@@ -458,7 +464,7 @@ impl Face {
     }
 
     fn plates(&self, c: &mut Cv, from: u8, to: u8) {
-        for &(part, colour, width, pts) in PLATES {
+        for &(part, colour, width, pts) in look().plates {
             if part < from || part > to {
                 continue;
             }
@@ -470,17 +476,29 @@ impl Face {
         }
     }
 
+    fn shapes(&self, c: &mut Cv, shapes: &[Shape]) {
+        for &(tone, width, pts) in shapes {
+            let tone = if tone == "glow" { col(self.glow, self.lit()) } else { self.shade(tone) };
+            if width > 0.0 {
+                c.stroke_butt(poly(pts, false), tone, width);
+            } else {
+                c.fill(poly(pts, true), tone);
+            }
+        }
+    }
+
     fn helmet(&self, c: &mut Cv) {
         let d = self.lit();
         let (lx, ly) = (self.sp.look_x.value, self.sp.look_y.value);
-        c.stroke(poly(PLATES[0].3, true), col(mix(hex(WHITE), self.glow, 0.5), 0.5 * d), 3.0); // edge light
+        c.stroke(poly(look().plates.iter().find(|p| p.0 == 0).unwrap().3, true), col(mix(hex(look().light), self.glow, 0.5), 0.5 * d), 3.0); // edge light
         self.plates(c, 0, GLASS - 1);
-        c.fill_shader(poly(VISOR, true), linear((0.0, -5.0), (0.0, 13.0), &[(0.0, col([6.0, 16.0, 20.0], 1.0)), (1.0, col([18.0 * d, 62.0 * d, 72.0 * d], 1.0))]));
+        let glass = look().glass;
+        c.fill_shader(poly(look().visor, true), linear((0.0, -5.0), (0.0, 13.0), &[(0.0, col(hex(glass[0]), 1.0)), (1.0, self.shade(glass[1]))]));
         self.eyes(c, lx * 2.4, ly * 1.6);
         self.plates(c, GLASS + 1, u8::MAX);
     }
 
-    /// Two amber eyes in a cyan display: wide when awake, narrowed when busy, arcs when happy, a
+    /// Two lit eyes: wide when awake, narrowed when busy, arcs when happy, a
     /// line when asleep.
     fn eyes(&self, c: &mut Cv, dx: f32, dy: f32) {
         let sp = &self.sp;
@@ -489,11 +507,14 @@ impl Face {
         let colr = if self.offline { [120.0, 130.0, 137.0] } else if flare { [255.0; 3] } else { self.glow };
         let awake = !self.offline && self.mood != "asleep";
         let glint = self.t < self.spark_until;
+        let l = look();
+        let (ex, ey) = l.eye_at;
         for side in [-1.0f32, 1.0] {
             c.save();
             c.scale(-side, 1.0); // the shapes are drawn for the left eye
-            c.stroke_butt(poly(HUD, false), col(hex(if awake { CYAN } else { STEEL }), if awake { 0.95 } else { 0.35 }), 0.95);
-            c.translate(-10.0 - side * dx, 4.1 + dy);
+            let (pen, width) = l.hud_pen;
+            c.stroke_butt(poly(l.hud, false), col(hex(if awake { pen } else { l.steel }), if awake { 0.95 } else { 0.35 }), width);
+            c.translate(ex - side * dx, ey + dy);
             c.rotate(-sp.tilt.value + 6.0 * sp.guard.value);
             if self.mood == "happy" {
                 let smile = || poly(&[(-5.0, 2.2), (0.0, -2.8), (5.0, 2.2)], false);
@@ -503,7 +524,7 @@ impl Face {
                 c.stroke(line((-4.6, 0.0), (4.6, 1.6)), col(colr, 0.85), 1.5);
             } else {
                 c.fill_shader(ell(0.0, 0.0, 9.0, 6.5), radial(0.0, 0.0, 9.0, &[(0.0, col(colr, 0.55)), (1.0, col(colr, 0.0))]));
-                let shape = |k: f32| -> Vec<P> { EYE.iter().map(|&(x, y)| ((x + 10.0) * k * sp.eye_w.value, (y - 4.1) * k * open * 1.12)).collect() };
+                let shape = |k: f32| -> Vec<P> { l.eye.iter().map(|&(x, y)| ((x - ex) * k * sp.eye_w.value, (y - ey) * k * open * 1.12)).collect() };
                 c.fill(poly(&shape(1.0), true), col(colr, 1.0));
                 c.fill(poly(&shape(0.55), true), col(mix(colr, [255.0; 3], 0.75), 1.0));
             }
@@ -517,22 +538,23 @@ impl Face {
         }
     }
 
-    /// The hand: carbon fingers, a white armour plate over the back, a lit cuff.
+    /// The hand: fingers, a plate over the back, a lit cuff, and what it holds.
     fn gauntlet(&self, c: &mut Cv) {
-        let ink = col(INK, 1.0);
+        let ink = col(hex(look().ink), 1.0);
         let (e, h) = self.free_hand();
         let (dx, dy) = (h.0 - e.0, h.1 - e.1);
         c.save();
         c.translate(h.0, h.1);
         c.rotate(dy.atan2(dx).to_degrees() + 90.0); // from here on the fingers point up
-        let rim = col(mix(hex(WHITE), self.glow, 0.5), 0.5 * self.lit());
+        let rim = col(mix(hex(look().light), self.glow, 0.5), 0.5 * self.lit());
         let point = self.sp.hraise.value > 0.35;
         let fingers: Vec<(P, P)> = [-4.2f32, -1.4, 1.4, 4.2].iter().enumerate().map(|(i, &x)| {
-            let up = if point && i > 1 { 3.5 } else { [8.0, 9.6, 9.2, 7.4][i] };
+            let up = if point && i > 1 { 3.5 } else { look().fingers[i] };
             ((x, -1.0), (x * 1.25, -up))
         }).chain([((-4.0, 3.0), (-8.6, -0.6))]).collect();
+        self.shapes(c, look().behind);
         let palm = || poly(&[(-6.4, -3.0), (6.4, -3.0), (6.8, 3.6), (4.2, 8.0), (-4.2, 8.0), (-6.8, 3.6)], true);
-        for (tone, wide, edge) in [(rim, 5.8, 3.2), (ink, 4.4, 1.9), (self.shade("#525C64"), 2.8, 0.0)] {
+        for (tone, wide, edge) in [(rim, 5.8, 3.2), (ink, 4.4, 1.9), (self.shade(look().finger), 2.8, 0.0)] {
             for &(a, b) in &fingers {
                 c.stroke(line(a, b), tone, wide);
             }
@@ -540,13 +562,7 @@ impl Face {
                 c.stroke(palm(), tone, edge);
             }
         }
-        c.fill(palm(), self.shade(WHITE));
-        c.fill(poly(&[(0.0, -3.0), (6.4, -3.0), (6.8, 3.6), (4.2, 8.0), (0.0, 8.0)], true), self.shade("#D3D8DA"));
-        c.stroke_butt(line((-3.2, 1.8), (3.2, 1.8)), ink, 1.3);
-        let cuff = poly(&[(-6.4, 7.6), (6.4, 7.6), (7.4, 13.0), (-7.4, 13.0)], true);
-        c.stroke(cuff.clone(), ink, 1.8);
-        c.fill(cuff, self.shade("#333B42"));
-        c.stroke_butt(line((-5.0, 10.4), (5.0, 10.4)), col(self.glow, self.lit()), 1.4);
+        self.shapes(c, look().hand);
         c.restore();
     }
 
@@ -561,31 +577,32 @@ impl Face {
             }
             let (px, py) = (cx + x, cy + 24.0 + y);
             if i == 0 {
-                c.fill(ell(px, py, 7.0, 7.0), col(hex(CYAN), 0.35 * orb));
+                c.fill(ell(px, py, 7.0, 7.0), col(hex(look().accent), 0.35 * orb));
                 c.fill(ell(px, py, 2.6, 2.6), col([255.0; 3], orb));
             } else {
                 let r = 2.2 - i as f32 * 0.22;
-                c.fill(ell(px, py, r, r), col(hex(CYAN), (1.0 - i as f32 / 7.0) * orb));
+                c.fill(ell(px, py, r, r), col(hex(look().accent), (1.0 - i as f32 / 7.0) * orb));
             }
         }
     }
 
-    fn strike_road(&self, c: &mut Cv, since: f32) {
+    /// A task finished: a road, a thread or lightning runs out of the hand and plants a sign.
+    fn strike_shot(&self, c: &mut Cv, since: f32) {
         let start = self.hand();
         let end = (112.0, 14.0);
         let grow = (since / 0.22).min(1.0);
         let fade = if since < 0.7 { 1.0 } else { (1.0 - (since - 0.7) / (STRIKE_S - 0.7)).max(0.0) };
-        draw_road(c, start, end, grow, fade, 5.0, 6.0);
-        road_sign(c, end, 11.0 * ((since - 0.2) / 0.16).clamp(0.0, 1.0), fade);
+        throw(c, start, end, grow, fade, 5.0, 6.0, since);
+        sign(c, end, 11.0 * ((since - 0.2) / 0.16).clamp(0.0, 1.0), fade);
     }
 
     /// A warning sign opens round it: it asked first, or kept a No.
     fn shield_sign(&self, c: &mut Cv, cx: f32, cy: f32, f: f32) {
         let (r, a) = if self.reduced { (58.0, 0.6 * (1.0 - f)) } else { let e = 1.0 - (1.0 - f).powi(3); (46.0 + 16.0 * e, (1.0 - f).powf(1.5)) };
-        let sign = |k: f32| poly(&[(cx, cy - r * k), (cx + r * k, cy), (cx, cy + r * k), (cx - r * k, cy)], true);
-        c.fill(sign(1.0), col(hex(GOLD), 0.10 * a));
-        c.stroke(sign(1.0), col(hex(GOLD), 0.95 * a), 3.0);
-        c.stroke(sign(0.9), col(hex(GOLD), 0.5 * a), 1.0);
+        let sign = |k: f32| poly(&look().sign.iter().map(|&(x, y)| (cx + r * k * x, cy + r * k * y)).collect::<Vec<P>>(), true);
+        c.fill(sign(1.0), col(hex(look().warm), 0.10 * a));
+        c.stroke(sign(1.0), col(hex(look().warm), 0.95 * a), 3.0);
+        c.stroke(sign(0.9), col(hex(look().warm), 0.5 * a), 1.0);
     }
 
     fn zzz(&self, c: &mut Cv, cx: f32, cy: f32) {
@@ -599,62 +616,115 @@ impl Face {
     fn badge_dot(&self, c: &mut Cv) {
         let txt = if self.badge < 100 { self.badge.to_string() } else { "99".into() };
         let wd = if txt.len() == 1 { 18.0 } else { 24.0 };
-        c.fill(round_rect(98.0 - wd / 2.0, 18.0, wd, 18.0, 9.0), col(hex(GOLD), 1.0));
+        c.fill(round_rect(98.0 - wd / 2.0, 18.0, wd, 18.0, 9.0), col(hex(look().warm), 1.0));
         c.stroke(round_rect(98.0 - wd / 2.0, 18.0, wd, 18.0, 9.0), col([20.0, 28.0, 34.0], 1.0), 2.0);
         c.text(&txt, 98.0, 27.0, 10.7, col([40.0, 26.0, 0.0], 1.0), Font::Semi, Align::Center, 0.0);
     }
 
     fn pill(&self, c: &mut Cv) {
         c.fill(round_rect(2.0, 108.0, 42.0, 18.0, 9.0), col([20.0, 28.0, 34.0], 0.94));
-        c.stroke(round_rect(2.0, 108.0, 42.0, 18.0, 9.0), col(hex(WHITE), 0.25), 1.0);
-        c.text(&self.timer_text, 23.0, 117.0, 10.7, col(hex(WHITE), 1.0), Font::Semi, Align::Center, 0.0);
+        c.stroke(round_rect(2.0, 108.0, 42.0, 18.0, 9.0), col(hex(look().light), 0.25), 1.0);
+        c.text(&self.timer_text, 23.0, 117.0, 10.7, col(hex(look().light), 1.0), Font::Semi, Align::Center, 0.0);
     }
 }
 
-/// 峠, `size` wide, centred on 0,0.
-pub fn kanji(c: &mut Cv, size: f32, colour: tiny_skia::Color) {
+/// The character's mark (峠, a spider, a rune), `size` wide, centred on 0,0.
+fn mark(c: &mut Cv, size: f32, colour: tiny_skia::Color) {
     c.save();
     let k = size / 1000.0;
     c.scale(k, k);
     c.translate(-500.0, -500.0);
-    for shape in KANJI {
+    for shape in look().mark {
         c.fill(poly(shape, true), colour);
     }
     c.restore();
 }
 
-/// A mountain road at night: slate between two lit edges, with a dashed centre line, winding from `a` towards `b` (`grow` 0..1 of
-/// the way). `bend` is how far it swings to each side; keep that much room around the line.
-pub fn draw_road(c: &mut Cv, a: P, b: P, grow: f32, alpha: f32, width: f32, bend: f32) {
+/// What the character sends out when something is finished, from `a` towards `b` (`grow` 0..1 of the
+/// way). It may swing `bend` to each side: keep that much room around the line. `t` moves lightning.
+#[allow(clippy::too_many_arguments)]
+pub fn throw(c: &mut Cv, a: P, b: P, grow: f32, alpha: f32, width: f32, bend: f32, t: f32) {
     if alpha <= 0.0 || grow <= 0.0 {
         return;
     }
+    let l = look();
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let n = (dx * dx + dy * dy).sqrt().max(1.0);
-    let pts: Vec<P> = (0..=48).map(|i| {
-        let u = i as f32 / 48.0 * grow.min(1.0);
-        let off = bend * (u * std::f32::consts::TAU * 1.5).sin() * (1.0 - (2.0 * u - 1.0).powi(4));
-        (a.0 + dx * u - dy / n * off, a.1 + dy * u + dx / n * off)
-    }).collect();
-    c.stroke(poly(&pts, false), col(INK, 0.55 * alpha), width * 1.35);
-    c.stroke(poly(&pts, false), col(hex(CYAN), alpha), width);
-    c.stroke(poly(&pts, false), col(hex("#1B262D"), alpha), width * 0.7);
-    c.stroke_dash(poly(&pts, false), col(hex(WHITE), 0.9 * alpha), width * 0.12, &[width, width * 0.8]);
+    let grow = grow.min(1.0);
+    // a point `u` of the way along, `off` to the side
+    let at = |u: f32, off: f32| (a.0 + dx * u - dy / n * off, a.1 + dy * u + dx / n * off);
+    let ink = hex(l.ink);
+    match l.shot {
+        // a mountain road at night: slate between two lit edges, with a dashed centre line
+        Shot::Road => {
+            let pts: Vec<P> = (0..=48).map(|i| {
+                let u = i as f32 / 48.0 * grow;
+                at(u, bend * (u * std::f32::consts::TAU * 1.5).sin() * (1.0 - (2.0 * u - 1.0).powi(4)))
+            }).collect();
+            c.stroke(poly(&pts, false), col(ink, 0.55 * alpha), width * 1.35);
+            c.stroke(poly(&pts, false), col(hex(l.accent), alpha), width);
+            c.stroke(poly(&pts, false), col(hex("#1B262D"), alpha), width * 0.7);
+            c.stroke_dash(poly(&pts, false), col(hex(l.light), 0.9 * alpha), width * 0.12, &[width, width * 0.8]);
+        }
+        // a thread that snaps tight, two finer ones wound round it
+        Shot::Web => {
+            let sag = bend * (1.0 - grow);
+            let strand = |amp: f32, turns: f32| -> Vec<P> {
+                (0..=32).map(|i| {
+                    let u = i as f32 / 32.0;
+                    at(u * grow, sag * (u * std::f32::consts::PI).sin() + amp * (u * std::f32::consts::PI * turns).sin())
+                }).collect()
+            };
+            c.stroke(poly(&strand(0.0, 1.0), false), col(ink, 0.4 * alpha), width * 0.75);
+            c.stroke(poly(&strand(0.0, 1.0), false), col(hex(l.accent), 0.55 * alpha), width * 0.5);
+            c.stroke(poly(&strand(0.0, 1.0), false), col(hex(l.light), alpha), width * 0.24);
+            for side in [-1.0, 1.0] {
+                c.stroke(poly(&strand(side * width * 0.42, 9.0), false), col(hex(l.light), 0.75 * alpha), width * 0.1);
+            }
+        }
+        // lightning: a new crooked path a few times a second, with two forks
+        Shot::Bolt => {
+            let mut rng = Rng::new(((t * 9.0) as u64 + 3).wrapping_mul(2_654_435_761));
+            let (steps, mut pts) = (9, vec![a]);
+            for i in 1..=steps {
+                let u = i as f32 / steps as f32;
+                if u > grow + 0.001 {
+                    break;
+                }
+                pts.push(if i == steps { b } else { at(u, rng.range(-0.55, 0.55) * bend) });
+            }
+            let mut forks = Vec::new();
+            for k in [3usize, 6] {
+                if k + 1 < pts.len() {
+                    let side = if rng.next() < 0.5 { -1.0 } else { 1.0 };
+                    let u = k as f32 / steps as f32;
+                    forks.push([pts[k], at(u + 0.08, side * bend * 0.6), at(u + 0.13, side * bend * 0.95)]);
+                }
+            }
+            for (tone, a_, k) in [(ink, 0.35, 1.0), (hex(l.accent), 0.45, 0.72), (hex(l.accent), 1.0, 0.36), ([255.0; 3], 1.0, 0.16)] {
+                c.stroke(poly(&pts, false), col(tone, a_ * alpha), width * k);
+                for f in &forks {
+                    c.stroke(poly(f, false), col(tone, a_ * alpha), width * k * 0.55);
+                }
+            }
+        }
+    }
 }
 
-/// The route sign planted at the end of that road.
-pub fn road_sign(c: &mut Cv, ctr: P, r: f32, alpha: f32) {
+/// The sign planted at the end of it, with the character's mark.
+pub fn sign(c: &mut Cv, ctr: P, r: f32, alpha: f32) {
     if alpha <= 0.0 || r <= 0.0 {
         return;
     }
-    let ink = col(INK, alpha);
+    let l = look();
+    let ink = col(hex(l.ink), alpha);
     c.save();
     c.translate(ctr.0, ctr.1);
-    let sign = |k: f32| poly(&[(0.0, -r * k), (r * k, 0.0), (0.0, r * k), (-r * k, 0.0)], true);
-    c.stroke(sign(1.0), ink, r * 0.22);
-    c.fill(sign(1.0), col(hex(GOLD), alpha));
-    c.stroke(sign(0.84), ink, r * 0.05);
-    kanji(c, r * 0.95, ink);
+    let shape = |k: f32| poly(&l.sign.iter().map(|&(x, y)| (x * r * k, y * r * k)).collect::<Vec<P>>(), true);
+    c.stroke(shape(1.0), ink, r * 0.22);
+    c.fill(shape(1.0), col(hex(if l.shot == Shot::Web { l.light } else { l.warm }), alpha));
+    c.stroke(shape(0.84), ink, r * 0.05);
+    mark(c, r * if l.sign.len() == 4 { 0.95 } else { 1.15 }, ink);
     c.restore();
 }
 
@@ -696,6 +766,7 @@ mod bench {
     #[ignore]
     fn face_sheet() {
         let fonts = Fonts::load();
+        set_look(&std::env::var("CHARACTER").unwrap_or_default());
         let mut sheet = tiny_skia::Pixmap::new(1200, 900).unwrap();
         sheet.fill(tiny_skia::Color::from_rgba8(18, 22, 27, 255));
         let mut c = Cv::new(&mut sheet, &fonts);

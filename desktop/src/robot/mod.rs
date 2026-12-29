@@ -11,7 +11,8 @@ mod gfx;
 mod orb;
 
 use orb::{Mode, Orb};
-use face::{draw_road, road_sign, Face, Rng, CYAN, GOLD, WHITE};
+pub use face::{look, set_look};
+use face::{next_look, sign, throw, Face, Rng};
 use gfx::*;
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -241,6 +242,7 @@ fn run(app: AppHandle, pos: (i32, i32), l: Arc<Link>, visible: bool) {
             link: l.clone(),
             fonts: Fonts::load(),
             face: Face::new(reduced, seed),
+            who: look().id,
             reduced,
             st: json!({}),
             online: false,
@@ -428,9 +430,9 @@ fn free_dib(slot: &mut Option<Dib>) {
 
 const SHOT_LIFE: f32 = 1.2;
 
-/// A click-through layer for the road shot: when a task finishes a lit mountain road runs from
-/// Touge's hand up toward the middle of the screen and plants a route sign there, then fades
-/// (~1.2 s, no flashing). The window covers only the road's box, so frames stay cheap.
+/// A click-through layer for the shot: when a task finishes a road, a thread or lightning (it
+/// depends on the character) runs from the robot's hand up toward the middle of the screen and plants a sign there, then fades
+/// (~1.2 s, no flashing). The window covers only the shot's box, so frames stay cheap.
 struct Shot {
     hwnd: HWND,
     dib: Option<Dib>,
@@ -473,7 +475,7 @@ fn shot_window() -> Option<HWND> {
         CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
             class,
-            w!("Touge road shot"),
+            w!("Touge shot"),
             WS_POPUP,
             0,
             0,
@@ -525,6 +527,7 @@ enum Action {
     Privacy(bool),
     Wake(bool),
     Teach,
+    Character(&'static str),
 }
 
 struct Item {
@@ -553,6 +556,8 @@ struct Robot {
     hwnd: HWND,
     link: Arc<Link>,
     fonts: Fonts,
+    /// the character it last drew
+    who: &'static str,
     face: Face,
     reduced: bool,
     st: Value,
@@ -843,6 +848,14 @@ impl Robot {
             match m {
                 Msg::Event(ev) => self.on_event(&ev),
                 Msg::State(s) => {
+                    if let Some(id) = s["character"].as_str() {
+                        set_look(id);
+                    }
+                    if self.who != look().id {
+                        self.who = look().id;
+                        self.face.strike(); // it arrives with its own road, thread or lightning
+                        self.say(&format!("I'm {} now.", look().name), 4.0);
+                    }
                     self.st = s;
                     self.last_state = Instant::now();
                     self.online = true;
@@ -887,7 +900,7 @@ impl Robot {
                     self.flash("happy", 2.5);
                     let short: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
                     if self.voice != "speaking" {
-                        self.orb_note("TOUGE", &short, 6); // speech, if any, takes over from here
+                        self.orb_note(look().caps, &short, 6); // speech, if any, takes over from here
                     }
                     self.say(if short.is_empty() { "Done." } else { &short }, 12.0);
                 }
@@ -901,7 +914,8 @@ impl Robot {
                     let was = self.st["wake"].as_bool();
                     self.st["wake"] = json!(on);
                     if was.is_some_and(|w| w != on) {
-                        self.say(if on { "Hands-free is on. Say \"Touge\"." } else { "Hands-free is off." }, 5.0);
+                        let words = if on { format!("Hands-free is on. Say \"{}\".", look().call) } else { "Hands-free is off.".into() };
+                        self.say(&words, 5.0);
                     }
                 }
                 Msg::Teach(line) => {
@@ -912,7 +926,7 @@ impl Robot {
                     self.st["wake_voice"] = json!(true);
                     self.st["wake"] = json!(true);
                     self.flash("happy", 4.0);
-                    self.say("I know your voice now. Just say \"Touge\".", 10.0);
+                    self.say(&format!("I know your voice now. Just say \"{}\".", look().call), 10.0);
                 }
                 Msg::WakeHeard => {
                     if self.voice == "idle" || self.voice == "speaking" {
@@ -956,7 +970,7 @@ impl Robot {
                 }
                 Msg::WakeNothing => {
                     self.voice = "idle";
-                    self.say("I'm here. Say \"Touge\" and what you need.", 5.0);
+                    self.say(&format!("I'm here. Say \"{}\" and what you need.", look().call), 5.0);
                 }
                 Msg::WakeIgnored => {
                     self.voice = "idle";
@@ -1206,7 +1220,7 @@ impl Robot {
             icon, label: label.into(), hint: hint.into(), accent, action,
         };
         let mut v = vec![
-            it('\u{E945}', "Open Touge", Action::Tab("core"), "", false),
+            it('\u{E945}', &format!("Open {}", look().name), Action::Tab("core"), "", false),
             it('\u{E8BD}', "Chat", Action::Tab("chat"), "", false),
             it('\u{E715}', "Inbox", Action::Tab("inbox"), &if pending > 0 { pending.to_string() } else { String::new() }, false),
             it('\u{E787}', "Forecast", Action::Tab("today"), "", false),
@@ -1219,14 +1233,16 @@ impl Robot {
         ];
         self.menu.n_main = v.len();
         if !self.online {
-            v.push(it('\u{E768}', "Start Touge", Action::Start, "", true));
+            v.push(it('\u{E768}', &format!("Start {}", look().name), Action::Start, "", true));
         }
         if timer {
             v.push(it('\u{E71A}', "Stop focus", Action::StopFocus, &tt, false));
         } else {
             v.push(it('\u{E916}', "Focus 25 min", Action::Focus, "mutes alerts", false));
         }
-        v.push(it('\u{E720}', "Talk to Touge", Action::Voice, "", false));
+        v.push(it('\u{E720}', &format!("Talk to {}", look().name), Action::Voice, "", false));
+        let next = next_look();
+        v.push(it('\u{E748}', &format!("Become {}", next.name), Action::Character(next.id), "changes the look and the name", false));
         v.push(it('\u{E70F}', "Quick note", Action::Note, "", false));
         v.push(if priv_ {
             it('\u{E785}', "Use cloud again", Action::Privacy(false), "", true)
@@ -1235,11 +1251,11 @@ impl Robot {
         });
         if self.voice_key != "off" {
             v.push(if self.st["wake_voice"] == json!(false) {
-                it('\u{E720}', "Teach my voice", Action::Teach, "then just say \"Touge\"", true)
+                it('\u{E720}', "Teach my voice", Action::Teach, &format!("then just say \"{}\"", look().call), true)
             } else if self.st["wake"].as_bool().unwrap_or(false) {
-                it('\u{E720}', "Stop listening", Action::Wake(false), "for \"Touge\"", true)
+                it('\u{E720}', "Stop listening", Action::Wake(false), &format!("for \"{}\"", look().call), true)
             } else {
-                it('\u{E720}', "Hands-free", Action::Wake(true), "say \"Touge\"", false)
+                it('\u{E720}', "Hands-free", Action::Wake(true), &format!("say \"{}\"", look().call), false)
             });
         }
         v
@@ -1331,7 +1347,7 @@ impl Robot {
             }
             Action::Start => {
                 crate::start_daemon();
-                self.say("Starting Touge…", 3.0);
+                self.say(&format!("Starting {}…", look().name), 3.0);
             }
             Action::Focus => {
                 tauri::async_runtime::spawn(async move {
@@ -1355,6 +1371,18 @@ impl Robot {
             Action::Privacy(on) => {
                 tauri::async_runtime::spawn(async move {
                     crate::daemon::call("privacy", json!({"on": on})).await;
+                    let s = crate::daemon::call("robot_state", json!({})).await;
+                    if s["type"] == "robot" {
+                        send(Msg::State(s));
+                    }
+                });
+            }
+            Action::Character(id) => {
+                tauri::async_runtime::spawn(async move {
+                    let r = crate::daemon::call("character", json!({"set": id})).await;
+                    if r["type"] == "error" {
+                        send(Msg::Say(r["message"].as_str().unwrap_or("I couldn't change").to_string()));
+                    }
                     let s = crate::daemon::call("robot_state", json!({})).await;
                     if s["type"] == "robot" {
                         send(Msg::State(s));
@@ -1671,9 +1699,9 @@ impl Robot {
         {
             let mut c = Cv::new(&mut pm, &self.fonts);
             c.scale(sh.scale, sh.scale);
-            draw_road(&mut c, a, e, grow, fade, 13.0, 38.0);
+            throw(&mut c, a, e, grow, fade, 13.0, 38.0, since);
             let plant = ((since - 0.32) / 0.16).clamp(0.0, 1.0);
-            road_sign(&mut c, e, 27.0 * ease_back(plant).max(0.0), fade);
+            sign(&mut c, e, 27.0 * ease_back(plant).max(0.0), fade);
         }
         layered_present(sh.hwnd, &mut sh.dib, &pm, Some(POINT { x, y }));
         true
@@ -1806,16 +1834,16 @@ impl Robot {
                     let p = (ix + 7.0 * t.cos(), iy + 7.0 * t.sin());
                     if k == 0 { pb.move_to(p.0, p.1) } else { pb.line_to(p.0, p.1) }
                 }
-                c.stroke(pb.finish(), col(hex("#37D5E3"), 1.0), 2.0);
+                c.stroke(pb.finish(), col(hex(look().accent), 1.0), 2.0);
             }
-            "done" => c.stroke(poly(&[(ix - 4.5, iy + 0.5), (ix - 1.2, iy + 3.5), (ix + 4.5, iy - 3.5)], false), col(hex("#F4F4F0"), 1.0), 2.0),
+            "done" => c.stroke(poly(&[(ix - 4.5, iy + 0.5), (ix - 1.2, iy + 3.5), (ix + 4.5, iy - 3.5)], false), col(hex(look().light), 1.0), 2.0),
             "error" => {
                 c.stroke(line((ix, iy - 5.0), (ix, iy + 1.5)), col(hex("#FF8A5C"), 1.0), 2.0);
                 c.fill(ell(ix, iy + 4.8, 1.2, 1.2), col(hex("#FF8A5C"), 1.0));
             }
-            _ => c.fill(ell(ix, iy, 3.0, 3.0), col(hex("#37D5E3"), 1.0)),
+            _ => c.fill(ell(ix, iy, 3.0, 3.0), col(hex(look().accent), 1.0)),
         }
-        c.text(&self.chip.text, 38.0, iy, 12.0, col(hex("#F4F4F0"), 1.0), Font::Ui, Align::Left, 0.0);
+        c.text(&self.chip.text, 38.0, iy, 12.0, col(hex(look().light), 1.0), Font::Ui, Align::Left, 0.0);
         if self.chip.state == "busy" {
             let secs = format!("{}s", (now - self.chip.started).max(0.0).round() as i64);
             c.text(&secs, w - 36.0, iy, 11.0, col(hex("#9AA9B2"), 1.0), Font::Ui, Align::Left, 0.0);
@@ -1848,15 +1876,15 @@ impl Robot {
         };
         c.save();
         c.translate(cc, cc);
-        c.stroke_butt(arc_path(R_OUT + 30.0, 0.0, 360.0 * ring), col(hex("#37D5E3"), 0.35), 1.0);
+        c.stroke_butt(arc_path(R_OUT + 30.0, 0.0, 360.0 * ring), col(hex(look().accent), 0.35), 1.0);
         c.rotate(spin);
         for k in 0..60 {
             let a = (k as f32 * 6.0).to_radians();
             let (r0, r1) = (R_OUT + 30.0, R_OUT + if k % 5 == 0 { 36.0 } else { 33.0 });
-            let tick = if k >= 48 { col(hex(CYAN), 0.8) } else { col(hex(WHITE), if k % 5 == 0 { 0.45 } else { 0.2 }) };
+            let tick = if k >= 48 { col(hex(look().accent), 0.8) } else { col(hex(look().light), if k % 5 == 0 { 0.45 } else { 0.2 }) };
             c.stroke_butt(line((r0 * a.cos(), r0 * a.sin()), (r1 * a.cos(), r1 * a.sin())), tick, 1.2);
         }
-        c.stroke_butt(arc_path(R_OUT + 24.0, 288.0, 354.0), col(hex(CYAN), 0.85), 3.0);
+        c.stroke_butt(arc_path(R_OUT + 24.0, 288.0, 354.0), col(hex(look().accent), 0.85), 3.0);
         c.restore();
         // two rings of the display, each with gaps, turning against each other
         c.save();
@@ -1864,7 +1892,7 @@ impl Robot {
         for (r, dir, a) in [(74.0f32, 1.0f32, 0.30f32), (R_OUT - 34.0, -1.0, 0.16)] {
             for k in 0..3 {
                 let from = dir * spin * 1.5 + k as f32 * 120.0;
-                c.stroke_butt(arc_path(r * ring, from, from + 84.0), col(hex(WHITE), a), 1.0);
+                c.stroke_butt(arc_path(r * ring, from, from + 84.0), col(hex(look().light), a), 1.0);
             }
         }
         c.restore();
@@ -1875,9 +1903,9 @@ impl Robot {
             let a = (cc + (qx - cc) / d * 62.0, cc + (qy - cc) / d * 62.0);
             let b = (cc + (qx - cc) / d * (d - BTN), cc + (qy - cc) / d * (d - BTN));
             if i as i32 == self.menu.hover {
-                c.stroke_butt(line(a, b), col(hex("#37D5E3"), 0.35), 1.0);
+                c.stroke_butt(line(a, b), col(hex(look().accent), 0.35), 1.0);
             } else {
-                c.stroke_dash(line(a, b), col(hex("#37D5E3"), 0.11), 1.0, &[4.0, 2.0]);
+                c.stroke_dash(line(a, b), col(hex(look().accent), 0.11), 1.0, &[4.0, 2.0]);
             }
         }
         for (i, it) in self.menu.items.iter().enumerate() {
@@ -1890,7 +1918,7 @@ impl Robot {
             let (qx, qy) = (cc + (x - cc) * t, cc + (y - cc) * t);
             let hov = i as i32 == self.menu.hover;
             let r = BTN * if hov { 1.14 } else { 1.0 } * (0.6 + 0.4 * (pr * 1.4).min(1.0));
-            let acc = if it.accent { hex(GOLD) } else { hex("#F4F4F0") };
+            let acc = if it.accent { hex(look().warm) } else { hex(look().light) };
             c.alpha = fade * (pr * 2.0).min(1.0);
             if hov {
                 c.fill(ell(qx, qy, r + 7.0, r + 7.0), col(acc, 55.0 / 255.0));
@@ -1900,7 +1928,7 @@ impl Robot {
             c.text(&it.icon.to_string(), qx, qy, 16.0, if hov { col(hex("#FFFFFF"), 1.0) } else { col(acc, 1.0) }, Font::Icons, Align::Center, 0.0);
             if !it.hint.is_empty() && it.hint.chars().all(|ch| ch.is_ascii_digit()) {
                 let (bx, by) = (qx + r * 0.72, qy - r * 0.72);
-                c.fill(ell(bx, by, 8.0, 8.0), col(hex(GOLD), 1.0));
+                c.fill(ell(bx, by, 8.0, 8.0), col(hex(look().warm), 1.0));
                 c.stroke(ell(bx, by, 8.0, 8.0), col([15.0, 22.0, 27.0], 1.0), 1.5);
                 let h2: String = it.hint.chars().take(2).collect();
                 c.text(&h2, bx, by, 10.7, col([40.0, 26.0, 0.0], 1.0), Font::Semi, Align::Center, 0.0);
@@ -1910,9 +1938,9 @@ impl Robot {
         let (text, sub, colr) = if self.menu.hover >= 0 {
             let it = &self.menu.items[self.menu.hover as usize];
             let sub = if it.hint.chars().all(|ch| ch.is_ascii_digit()) { String::new() } else { it.hint.clone() };
-            (it.label.to_uppercase(), sub, if it.accent { hex(GOLD) } else { hex("#FFFFFF") })
+            (it.label.to_uppercase(), sub, if it.accent { hex(look().warm) } else { hex("#FFFFFF") })
         } else {
-            ("TOUGE".to_string(), self.menu.status.clone(), hex("#FFFFFF"))
+            (look().caps.to_string(), self.menu.status.clone(), hex("#FFFFFF"))
         };
         let ax = (cc + (R_OUT + 72.0) * self.menu.facing.cos()).clamp(110.0, SIZE - 110.0);
         let ay = (cc + (R_OUT + 72.0) * self.menu.facing.sin()).clamp(30.0, SIZE - 40.0);
@@ -1927,7 +1955,7 @@ impl Robot {
         let w = (tw.max(c.measure(&sub_s, 12.0, Font::Ui, 1.0)) + 28.0).min(220.0);
         let h = if sub.is_empty() { 26.0 } else { 40.0 };
         c.fill(round_rect(ax - w / 2.0, ay - 20.0, w, h, 4.0), col([20.0, 28.0, 34.0], 0.96));
-        c.stroke(round_rect(ax - w / 2.0, ay - 20.0, w, h, 4.0), col(hex("#37D5E3"), 0.47), 1.0);
+        c.stroke(round_rect(ax - w / 2.0, ay - 20.0, w, h, 4.0), col(hex(look().accent), 0.47), 1.0);
         c.text(&text, ax, ay - 7.0, 14.7, col(colr, 1.0), Font::Semi, Align::Center, 2.0);
         if !sub.is_empty() {
             c.text(&sub_s, ax, ay + 10.0, 12.0, col([154.0, 169.0, 178.0], 1.0), Font::Ui, Align::Center, 1.0);
@@ -1974,7 +2002,8 @@ mod bench {
     #[ignore]
     fn paint_cost() {
         let fonts = Fonts::load();
-        for mood in ["idle", "needs_you", "working"] {
+        for (who, mood) in super::helmet::LOOKS.iter().flat_map(|l| ["idle", "needs_you", "working"].map(|m| (l.id, m))) {
+            face::set_look(who);
             let mut face = Face::new(false, 7);
             face.set_mood(mood);
             face.badge = 35;
@@ -1988,7 +2017,7 @@ mod bench {
                 c.scale(1.5, 1.5);
                 face.paint(&mut c, ROBOT, ROBOT);
             }
-            println!("{mood}: {:.2} ms per frame", t.elapsed().as_secs_f64() * 1000.0 / n as f64);
+            println!("{who} {mood}: {:.2} ms per frame", t.elapsed().as_secs_f64() * 1000.0 / n as f64);
         }
     }
 }

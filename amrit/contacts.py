@@ -119,7 +119,7 @@ def remove(name: str) -> bool:
 
 
 SAVE = re.compile(
-    r"^\W*(?:(?:hey|ok|please|pls|touge|akshaya|can you)\W+)*(?:save|add|store|update|new)\s+"
+    r"^\W*(?:(?:hey|ok|please|pls|touge|akshaya|thor|can you)\W+)*(?:save|add|store|update|new)\s+"
     r"(?:a |the |new )?(?:contact|number|phone number|email)\s*(?:of|for|:)?\s*(?P<rest>.+)$",
     re.I | re.S)
 

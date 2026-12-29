@@ -9,13 +9,14 @@
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
+  <script src="helmet.js"></script>
   <iframe id="opening" title="Opening animation" aria-hidden="true" hidden></iframe>
   <script src="opening.js"></script>
 
   <section id="pair" hidden>
     <canvas id="pairbot" aria-hidden="true"></canvas>
-    <h1>Touge</h1>
-    <p class="tagline">The mountain is the journey.</p>
+    <h1 id="pairname">Touge</h1>
+    <p id="pairline" class="tagline">The mountain is the journey.</p>
     <p class="muted">On your laptop run: <code>touge phone app</code></p>
     <button id="scan" class="primary big">Scan QR</button>
     <label for="pairtext" class="muted">or paste the link</label>
@@ -59,7 +60,7 @@
 
       <section id="deck" class="screen" hidden>
         <h2>Control deck</h2>
-        <p id="deckoff" class="warn" hidden>Update Touge on the laptop to use the deck.</p>
+        <p id="deckoff" class="warn" hidden>Update the app on the laptop to use the deck.</p>
         <p class="offhint warn" hidden></p>
         <article id="musiccard" class="tile" hidden>
           <header class="row"><h3>Music</h3><span id="musicstate" class="chip">Off</span></header>
@@ -90,7 +91,7 @@
         <h2>More</h2>
         <button type="button" class="card menu" data-go="deck"><strong>Control deck</strong><span class="muted">Media, slides, side display, screen view, lock</span></button>
         <button type="button" class="card menu" data-go="saved"><strong>Recipes and jobs</strong><span class="muted">Saved prompts and things that run by themselves</span></button>
-        <button type="button" class="card menu" data-go="settings"><strong>Settings</strong><span class="muted">Laptop, app version, unpair</span></button>
+        <button type="button" class="card menu" data-go="settings"><strong>Settings</strong><span class="muted">Character, opening, app version, unpair</span></button>
       </section>
 
       <section id="inbox" class="screen" hidden>
@@ -111,6 +112,8 @@
 
       <section id="settings" class="screen" hidden>
         <h2>Settings</h2>
+        <div id="cast" class="cast" role="group" aria-label="Character"></div>
+        <p id="castmsg" class="muted" role="status" hidden></p>
         <article class="card">
           <dl>
             <dt>Laptop</dt><dd id="s-name"></dd>
@@ -215,7 +218,6 @@
 
   <div id="toast" role="status" hidden></div>
 
-  <script src="helmet.js"></script>
   <script src="robot.js"></script>
   <script src="md.js"></script>
   <script src="deck.js"></script>

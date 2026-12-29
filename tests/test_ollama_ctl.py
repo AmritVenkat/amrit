@@ -71,16 +71,19 @@ def test_sign_in_plays_the_opening_first_unless_turned_off(monkeypatch):
 def test_opening_page_matches_the_app():
     from pathlib import Path
 
-    from amrit.naming import CREDIT, bot_name
+    from amrit.naming import CHARACTERS, CREDIT
 
     root = Path(__file__).resolve().parents[1]
     js = (root / "amrit/robot/ui/splash.js").read_text(encoding="utf-8")
     rs = (root / "desktop/src/main.rs").read_text(encoding="utf-8")
     html = (root / "amrit/robot/ui/splash.html").read_text(encoding="utf-8")
-    assert f"<title>{bot_name()}<" in html and "THE MOUNTAIN IS THE JOURNEY" in js
+    assert "H.tagline" in js and "H.WORD" in js and html.index("helmet.js") < html.index("splash.js")
+    hero = (root / "amrit/robot/ui/helmet.js").read_text(encoding="utf-8")
+    for c in CHARACTERS.values():
+        assert c.tagline in hero
     assert CREDIT in js and "prefers-reduced-motion" in js
     www = root / "android/app/src/main/assets/www"
-    for f in ("splash.html", "splash.js", "helmet.js", "logo.svg", "backdrop.svg"):
+    for f in ("splash.html", "splash.js", "helmet.js", *(f"{k}-{c}.svg" for c in CHARACTERS for k in ("logo", "backdrop"))):
         assert (www / f).read_text(encoding="utf-8") == (root / "amrit/robot/ui" / f).read_text(encoding="utf-8"), f
     for cmd in ("splash_ready", "splash_done"):
         assert f'invoke("{cmd}")' in js and f"fn {cmd}(" in rs

@@ -26,6 +26,7 @@ import time
 from typing import Callable
 
 from amrit.live import LiveText
+from amrit.naming import CHARACTERS
 from amrit.voice import MAX_SECONDS, MIN_SECONDS, SAMPLE_RATE, cleanup
 
 CONVERSATION_S = 600      # follow-ups within this long share one conversation
@@ -212,8 +213,11 @@ _EMPHASIS = re.compile(r"\*+|~~|`|(?<!\w)_+|_+(?!\w)")
 
 
 def as_said(text: str) -> str:
-    """An English voice reads "Touge" as "tooj": spell her name the way it sounds."""
-    return re.sub(r"\btouge\b", "Toh-geh", text, flags=re.I)
+    """An English voice reads "Touge" as "tooj": spell the names the way they sound."""
+    for c in CHARACTERS.values():
+        if c.said != c.name:
+            text = re.sub(rf"\b{c.name}\b", c.said, text, flags=re.I)
+    return text
 
 
 def speakable(text: str, limit: int = MAX_SPOKEN) -> str:

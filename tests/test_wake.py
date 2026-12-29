@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from amrit import chat_actions, cli_robot, client, config, live, wake
+from amrit import callname, chat_actions, cli_robot, client, config, live, wake
 from amrit.daemon import Daemon
 from amrit.remote import REMOTE_ALLOWED
 from amrit.voice_service import PROMPTS
@@ -187,7 +187,7 @@ def test_bad_spellings_from_an_early_recording_are_not_listened_for(monkeypatch)
     monkeypatch.setattr(wake, "usable_spellings", lambda s: seen.extend(s) or (_ for _ in ()).throw(OSError()))
     with pytest.raises(OSError):
         wake.Spotter(["▁CAN ▁I", "▁CHA N CE", "▁TO ▁GET", "▁O X IA", "▁TO K E Y"])
-    assert seen == [*wake.SPELLINGS, "▁TO K E Y"]
+    assert seen == [*callname.NAMES["touge"].spellings, "▁TO K E Y"]
 
 
 def test_a_request_is_cut_at_the_limit():
@@ -604,6 +604,10 @@ def test_a_yes_does_not_let_a_doubtful_voice_ask(hands):
     async def fn(d):
         await client.call("wake_set", {"on": True})
         await one_turn(hands, *CALL, (LOUD, 10), (SOFT, 15), until=("ignored",))
+        for _ in range(200):                          # "Yes?" is said beside the turn, not in it
+            if hands.fakes.speaker.said:
+                break
+            await asyncio.sleep(0.01)
         assert len(hands.fakes.speaker.said) == 1
         assert not hands.fakes.whisper.samples and not hands.fakes.model.seen
 
@@ -797,7 +801,7 @@ def test_teaching_the_voice_switches_hands_free_on_for_good(teach):
         assert said[-1]["type"] == "enrolled" and said[-1]["on"] and d.wake.on
         # by step: the fake microphone can be caught mid-word, and then a line is asked for again
         asked = {m["step"]: m["say"] for m in said if m["type"] == "enroll" and m["say"]}
-        assert list(asked.values()) == list(wake.ENROLL_LINES)
+        assert list(asked.values()) == list(wake.enroll_lines())
         assert wake.load_voiceprint()["spellings"] == ["▁TO E ▁GA Y"]
         assert config.load().wake_enabled           # so it is on again after a restart
         assert teach.closed >= 1 and not list(config.home().rglob("*.wav"))

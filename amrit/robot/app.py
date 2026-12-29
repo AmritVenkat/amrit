@@ -20,11 +20,11 @@ from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QApplication, QInputDialog, QLabel, QMenu, QSystemTrayIcon,
                                QVBoxLayout, QWidget)
 
-from amrit.naming import bot_name
+from amrit.naming import bot_name, character
 from amrit import client, config
 from amrit.robot.chip import MenuItem, StatusChip, humanize
 from amrit.robot.radial import RadialMenu
-from amrit.robot.face import FaceState, draw_road, reduced_motion_enabled, road_sign
+from amrit.robot.face import FaceState, reduced_motion_enabled, set_look, sign, throw
 
 W, H = 140, 140
 TRANSIENT = {"happy": 2.5, "worried": 4.0}
@@ -181,11 +181,11 @@ class Bubble(QWidget):
         self.hide()
 
 
-# ---- a road across the screen ------------------------------------------------------
+# ---- a shot across the screen ------------------------------------------------------
 
 class StrikeOverlay(QWidget):
-    """A click-through, full-screen layer: when a task finishes a lit mountain road winds from
-    Touge up to the top of the screen, plants a road sign there and fades. Lives ~1.2 s. No
+    """A click-through, full-screen layer: when a task finishes a road, a thread or lightning
+    runs from the robot up to the top of the screen, plants a sign there and fades. Lives ~1.2 s. No
     flashing at all."""
 
     LIFE = 1.2
@@ -231,8 +231,8 @@ class StrikeOverlay(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         far = math.hypot(end.x() - start.x(), end.y() - start.y())
-        draw_road(p, start, end, grow, fade, 13, min(70.0, far * 0.12))
-        road_sign(p, end, 30 * max(0.0, min(1.0, (since - 0.28) / 0.16)), fade)
+        throw(p, start, end, grow, fade, 13, min(70.0, far * 0.12), since)
+        sign(p, end, 30 * max(0.0, min(1.0, (since - 0.28) / 0.16)), fade)
 
 
 # ---- helpers ----------------------------------------------------------------------
@@ -247,6 +247,7 @@ class Robot(QWidget):
     def __init__(self, with_voice: bool = True):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
+        set_look(character().id)
         self.setFixedSize(W, H)
         self.setToolTip(f"{bot_name()} · click for menu, drag to move")
         reduced = reduced_motion_enabled()
@@ -320,7 +321,7 @@ class Robot(QWidget):
         return {**self.state, "offline": not self.online}
 
     def _strike(self) -> None:
-        """A run of work ended: Touge sends a road up (and across the screen, if allowed)."""
+        """A run of work ended: the robot sends its shot up (and across the screen, if allowed)."""
         self.face.strike()
         if self.face.reduced_motion or not self.lightning or not self.isVisible():
             return
@@ -431,6 +432,10 @@ class Robot(QWidget):
 
     def on_state(self, st: dict) -> None:
         self.state = st
+        if set_look(str(st.get("character") or "")):
+            self.face.strike()          # it arrives with its own road, thread or lightning
+            if self.panel is not None:
+                self.panel.wear()
         if self.panel is not None and self.panel.isVisible():
             self.panel.push_state(self._panel_state())
 

@@ -10,7 +10,7 @@
   const close = () => { clearTimeout(timer); frame.hidden = true; frame.removeAttribute("src"); };
   const play = () => {
     clearTimeout(timer);
-    frame.src = "splash.html"; frame.hidden = false;
+    frame.src = "splash.html?character=" + window.Hero.now.id; frame.hidden = false;
     timer = setTimeout(close, 12000);            // never stays over the app, whatever happens
   };
   addEventListener("message", (e) => { if (e.source === frame.contentWindow && e.data === "opening-done") close(); });

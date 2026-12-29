@@ -1,5 +1,9 @@
 # Hands-free: say "Touge" and talk
 
+The name follows the character: "Touge", "Akshaya" or "Hey Thor" (`touge character thor`). "Thor" alone is
+too short to hear safely, so it needs the "Hey". After a switch, click **Teach my voice** once with the new
+name; the voice match itself keeps working. Below, "Touge" stands for whichever is chosen.
+
 Off until switched on. Setup, once:
 
 ```powershell
@@ -20,7 +24,7 @@ listening" works too, also from the phone; switching it on only works at the lap
 ## What you see and hear
 
 An animation opens low in the middle of the screen when she hears her name or you hold the talk key:
-a sphere of cyan and amber sparks. It opens with your voice, closes and spins while she thinks, and
+a sphere of sparks in the character's colours. It opens with your voice, closes and spins while she thinks, and
 pulses while she speaks. Your words and the start of her answer show below it. Clicks go through it.
 It exists only during a turn, so it costs nothing the rest of the time.
 
@@ -54,13 +58,14 @@ never be answered by voice.
 ## Why the spellings look odd
 
 Say it "toh-geh". The spotter's English model has no "Touge", so it writes what it hears: mostly
-`TO GA Y`, `TO L GE T` or `TO K A Y`. `wake.SPELLINGS` holds those, and enrolment adds how it hears
+`TO GA Y`, `TO L GE T` or `TO K A Y`. `callname.Touge.spellings` holds those, and enrolment adds how it hears
 you. `TO O K ING` was left out on purpose: it is also "took" and "talking". A voice taught as
 "Akshaya" still matches the speaker, but teach it again so her new name is learned the way you say it.
 
 Measured with the two built-in Windows voices, not real people: 79 of 90 spoken names found
 ("toh-geh" said fast is the weakest), and 2 false alarms in 9 minutes of other speech, half of it
-words chosen to sound like the name. The voice match and the second name check come after that.
+words chosen to sound like the name. "Hey Thor": 40 of 40 found and no false alarm in 9 minutes of
+speech, with the same made-up voices. "Akshaya" uses the lists measured before the rename. The voice match and the second name check come after that.
 
 Models: keyword spotter from k2-fsa/sherpa-onnx (Apache 2.0); WeSpeaker CAM++ voice model (trained on
 VoxCeleb, CC BY 4.0).

@@ -20,6 +20,7 @@ AMBER, CORAL = QColor("#FFB02E"), QColor("#FF8A5C")
 ICON_FONT = "Segoe Fluent Icons"
 UI_FONT = "Segoe UI Variable Text"
 
+from amrit.robot.face import look
 from amrit.humanize import TOOLS, humanize  # noqa: F401  (re-exported for callers)
 
 WORK_TYPES = {"user_input", "plan", "tool_call", "tool_result", "file_read", "file_write",
@@ -29,7 +30,7 @@ WORK_TYPES = {"user_input", "plan", "tool_call", "tool_result", "file_read", "fi
 # ---- status chip -------------------------------------------------------------------
 
 class StatusChip(QWidget):
-    """Shows what Touge is doing right now, with a spinner and a seconds counter.
+    """Shows what the robot is doing right now, with a spinner and a seconds counter.
     Click it to open the Activity view."""
 
     clicked = Signal()
@@ -173,11 +174,11 @@ class StatusChip(QWidget):
             p.setPen(QPen(QColor(255, 255, 255, 30), 2.2))
             p.setBrush(Qt.NoBrush)
             p.drawEllipse(c, 7, 7)
-            pen = QPen(MINT, 2.2, Qt.SolidLine, Qt.RoundCap)
+            pen = QPen(QColor(look()["accent"]), 2.2, Qt.SolidLine, Qt.RoundCap)
             p.setPen(pen)
             p.drawArc(QRectF(c.x() - 7, c.y() - 7, 14, 14), int(-ang * 16), int(100 * 16))
         else:
-            col = MINT if self.state == "done" else CORAL
+            col = QColor(look()["accent"]) if self.state == "done" else CORAL
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(col.red(), col.green(), col.blue(), 40))
             p.drawEllipse(c, 9, 9)

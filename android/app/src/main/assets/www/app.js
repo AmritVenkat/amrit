@@ -24,7 +24,7 @@ const ERRORS = {
   banned: "Too many failed tries. The laptop blocks this phone for 10 minutes.",
   not_allowed: "The laptop does not allow that from a phone.",
   bad_host: "Refused: that address is not a Tailscale address.",
-  bad_code_text: "That is not a Touge pairing link.",
+  bad_code_text: "That is not a pairing link for this app.",
   pair_refused: "The code is wrong or has expired. Run “touge phone app” again.",
   too_many_devices: "Too many phones are paired. On the laptop run “touge phone revoke <id>”.",
   bad_reply: "The laptop sent an answer the app could not read.",
@@ -102,7 +102,7 @@ async function ask(method, params = {}, timeoutMs = 60000) {
   const error = await c.promise;
   if (error) throw Object.assign(new Error(explain(error)), { code: error });
   if (!last) throw new Error("The laptop sent no answer.");
-  if (last.type === "error") throw new Error(last.message || "Touge reported an error.");
+  if (last.type === "error") throw new Error(last.message || `${window.Hero.now.name} reported an error.`);
   return last;
 }
 
@@ -275,6 +275,7 @@ function happy() {
 // ---- home ------------------------------------------------------------------------------
 
 function applyState(s, at) {
+  if (s.character) window.Hero.use(s.character);
   pending = s.pending || 0;
   privacy = !!s.privacy;
   night = !!s.night;
@@ -297,6 +298,39 @@ async function loadState() {
     applyState(s);
   } catch (e) { paintState(); /* the banner already says why */ }
 }
+
+// ---- the character: the laptop has the setting, this phone follows it ------------------------
+
+function wear() {
+  const h = window.Hero.now;
+  document.title = $("pairname").textContent = h.name;
+  $("pairline").textContent = h.tagline;
+  $("robot").setAttribute("aria-label", h.name);
+  $("msg").placeholder = `Ask ${h.name}…`;
+  for (const b of $("cast").children) b.setAttribute("aria-pressed", String(b.dataset.id === h.id));
+}
+
+function castNote(text) { $("castmsg").textContent = text; $("castmsg").hidden = !text; }
+
+async function become(id) {
+  if (id === window.Hero.now.id) return;
+  if (!up) return castNote("The laptop has to be reachable to change this.");
+  if (!has("character")) return castNote("Update the app on the laptop to change this.");
+  try {
+    castNote("");
+    window.Hero.use((await ask("character", { set: id }, 20000)).now);
+    N.vibrate(20);
+  } catch (e) { castNote(e.message); }
+}
+
+for (const id of window.Hero.ids) {
+  const b = button(window.Hero.get(id).name, "", () => become(id)), img = document.createElement("img");
+  b.dataset.id = id; img.src = `logo-${id}.svg`; img.alt = "";
+  b.prepend(img);
+  $("cast").append(b);
+}
+window.addEventListener("character", wear);
+wear();
 
 function briefPart(title, part, lines) {
   const box = el("div");
@@ -402,7 +436,7 @@ async function answer(method, params) {
   current = stream(method, params, (m) => {
     if (m.type === "chunk") text += m.text || "";
     else if (m.type === "done") { finished = true; stopped = !!m.stopped; text = m.text || text; }
-    else if (m.type === "error") failed = m.message || "Touge reported an error.";
+    else if (m.type === "error") failed = m.message || `${window.Hero.now.name} reported an error.`;
     else return;
     if (!painting) { painting = true; requestAnimationFrame(paint); }
   });

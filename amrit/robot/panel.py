@@ -21,7 +21,7 @@ from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineScript, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
-from amrit.naming import bot_name
+from amrit.naming import bot_name, character
 from amrit import config
 from amrit.robot import sysinfo
 from amrit.vault import root as vault_root, runnable
@@ -36,9 +36,15 @@ ALLOWED = {"chat", "inbox", "decide", "brief", "morning", "local", "tasks", "cal
            "vault_status", "vault_setup", "vault_unlock", "vault_lock", "vault_change", "job_list",
            "job_pause", "job_resume", "job_delete", "job_run",
            "skill_list", "skill_add", "skill_update", "skill_delete", "skill_log", "skill_unlog",
-           "skill_plan", "skill_milestone", "skill_resource"}
+           "skill_plan", "skill_milestone", "skill_resource", "character"}
 # vault_add and vault_open are not here: files are only ever picked with the Windows file
 # dialog (vaultAdd), and decrypted paths are handled in Python (openVault), never by the page.
+
+
+def _start() -> str:
+    """What the page must know before it draws: helmet.js reads __CHARACTER."""
+    c = character()
+    return f"window.__CHARACTER = {json.dumps(c.id)}; window.__BOT = {json.dumps(c.name)};"
 
 
 class Bridge(QObject):
@@ -175,7 +181,7 @@ class Panel(QWebEngineView):
         boot.setName("bot-name")
         boot.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
         boot.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
-        boot.setSourceCode(f"window.__BOT = {json.dumps(bot_name())};")
+        boot.setSourceCode(_start())
         page.scripts().insert(boot)
         self._boot = boot
         self.bridge = Bridge(link, backlog)
@@ -198,14 +204,17 @@ class Panel(QWebEngineView):
             self.page().runJavaScript(f"window.wantTab = {json.dumps(self._want_tab)};"
                                       f"window.showTab && window.showTab(window.wantTab)")
 
+    def wear(self) -> None:
+        """The character may have changed: a reload starts as the new one, an open page follows
+        by itself from the robot state."""
+        self.page().scripts().remove(self._boot)
+        self._boot.setSourceCode(_start())
+        self.page().scripts().insert(self._boot)
+
     def show_tab(self, tab: str) -> None:
         self._want_tab = tab
-        name = json.dumps(bot_name())
-        self.page().scripts().remove(self._boot)        # a reload also gets the latest name
-        self._boot.setSourceCode(f"window.__BOT = {name};")
-        self.page().scripts().insert(self._boot)
+        self.wear()
         if self._ready:
-            self.page().runJavaScript(f"window.applyBot && window.applyBot({name})")
             self.page().runJavaScript(f"window.showTab && window.showTab({json.dumps(tab)})")
         self.showNormal()
         self.raise_()

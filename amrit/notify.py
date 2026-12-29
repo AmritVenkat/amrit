@@ -7,13 +7,15 @@ from __future__ import annotations
 
 import httpx
 
+from amrit.naming import bot_name
+
 
 def send_ntfy(
     server: str,
     topic: str,
     message: str,
     *,
-    title: str = "Touge",
+    title: str | None = None,
     priority: str = "default",
     tags: str = "robot",
     click: str | None = None,
@@ -21,7 +23,7 @@ def send_ntfy(
     if not topic:
         raise ValueError("No ntfy topic set. Add ntfy_topic under [notify] in ~/.amrit/config.toml")
     # JSON API: the topic travels in the body, never in a URL that could end up in an error
-    body: dict = {"topic": topic, "title": title, "message": message,
+    body: dict = {"topic": topic, "title": title or bot_name(), "message": message,
                   "priority": {"min": 1, "low": 2, "default": 3, "high": 4, "urgent": 5}
                   .get(priority, 3), "tags": [t for t in tags.split(",") if t]}
     if click:

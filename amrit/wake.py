@@ -1,4 +1,5 @@
-"""Hands-free voice: say "Touge" and talk, no key held. Off until `touge wake on`.
+"""Hands-free voice: say the character's name ("Touge", "Akshaya", "Hey Thor") and talk, no key
+held. Off until `touge wake on`. How each name sounds to the models is in callname.py.
 
 Everything here stays on this laptop:
 
@@ -34,8 +35,9 @@ from typing import Callable
 
 import numpy as np
 
-from amrit import config
+from amrit import callname, config
 from amrit.clap import Claps
+from amrit.naming import bot_name, character
 from amrit.voice import SAMPLE_RATE, cleanup
 
 BLOCK = SAMPLE_RATE // 10          # 100 ms
@@ -55,13 +57,6 @@ NEED_PACKAGE = 'Saying my name needs an extra package: pip install -e ".[voice]"
 NEED_MODELS = "The wake word files aren't on this laptop yet. Run: touge wake setup"
 NEED_VOICE = "I don't know your voice yet. Click the robot and choose Teach my voice."
 
-# What the spotter's English model writes down when it hears "Touge", said the Japanese way
-# ("toh-geh") or as "toh-gay" (found by measuring, see docs/WAKE_WORD.md). The user's own
-# spellings from `touge wake enroll` are added. Left out on purpose: "TO O K ING" and "TO GET",
-# which ordinary talk is full of.
-SPELLINGS = ("▁TO ▁GA Y", "▁TO E ▁GA Y", "▁TO L ▁GA Y", "▁TO O ▁GA Y", "▁TWO ▁GA Y", "▁T I LL ▁GA Y",
-             "▁TO G A Y", "▁TO L G A Y", "▁TO K A Y", "▁TO K Y", "▁TO G E", "▁TO G E Y", "▁TO ▁GE",
-             "▁TO L GE", "▁TO L GE T", "▁TO O GE T", "▁TO G G ING", "▁JO GE")
 KEYWORD_SCORE, KEYWORD_THRESHOLD = 1.5, 0.1
 MATCH_DEFAULT, MATCH_MIN, MATCH_MAX = 0.45, 0.40, 0.60
 # The name alone is half a second of sound and scores lower. Passing only earns a "Yes?": the
@@ -220,11 +215,11 @@ class Spotter:
         import sherpa_onnx
 
         # again through the filter: early recordings saved things like "can I"
-        words = usable_spellings([*SPELLINGS, *own_spellings(extra)])
+        words = usable_spellings([*callname.now().spellings, *own_spellings(extra)])
         fd, name = tempfile.mkstemp(suffix=".txt")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write("\n".join(f"{w} @touge" for w in words) + "\n")
+                f.write("\n".join(f"{w} @name" for w in words) + "\n")
             self._kws = sherpa_onnx.KeywordSpotter(
                 keywords_file=name, keywords_score=KEYWORD_SCORE,
                 keywords_threshold=KEYWORD_THRESHOLD, **transducer_files())
@@ -318,55 +313,24 @@ def voiced(audio):
     return np.concatenate(kept) if kept else audio
 
 
-_PIECE = re.compile(r"[a-z']+")
-_CALL = {"hey", "hi", "ok", "okay", "hello", "and"}
-# "Touge" the way Whisper and the live words write it: "Toge", "To gay", "Tokay", "Tolgay"
-_NAME = re.compile(r"(?:t(?:ou|oo|oe|oh|ow|wo|o|ill?)|jo)l?(?:g(?:ay|eh|ey|ee|e|a)h?|k(?:ay|ey|y))")
-_FIRST = {"to", "two", "too", "toe", "toh", "tow", "tol", "til", "till"}
-_SECOND = {"gay", "gey", "geh", "ge"}
-
-
-def _name_at(words: list, i: int) -> int:
-    """How many words from here on are the name: 2 ("to gay"), 1 ("touge") or 0."""
-    if i + 1 < len(words) and words[i].group() in _FIRST and words[i + 1].group() in _SECOND:
-        return 2
-    return int(bool(_NAME.fullmatch(words[i].group())))
-
-
 def strip_name(text: str, anywhere: bool = False) -> tuple[str, bool]:
     """("Touge, play a song", ...) -> ("play a song", True). The flag: was the name there.
     `anywhere`: hands-free sound can start with the end of other talk, which is dropped too."""
-    words = list(_PIECE.finditer(text.lower()))
-    for i, w in enumerate(words):
-        called = all(x.group() in _CALL for x in words[:i])
-        if not (called or anywhere):
-            break
-        n = _name_at(words, i)
-        # "To get, play a song": the name again, but only first and set apart from the rest
-        if (not n and called and [x.group() for x in words[i:i + 2]] == ["to", "get"]
-                and re.match(r"\s*(?:[,.!?;:]|$)", text[words[i + 1].end():])):
-            n = 2
-        if n:
-            return text[words[i + n - 1].end():].lstrip(" ,.!?;:-…"), True
-    return text, False
-
-
-_ROUGH_NAME = re.compile(r"(?:(?:hey|ok|okay|hi|and) )?"
-                         r"(?:(?:to[leo]?|two|till?) ?(?:get|gay|gey|geh|ge|ga)|to(?:kay|ky|gging)|joge)\b ?")
+    return callname.now().strip(text, anywhere)
 
 
 def strip_rough(live_text: str) -> tuple[str, bool]:
     """Like strip_name for the rough live words, which begin with something like the name
     ("to get play a song", "tolget"). Only for sound in which the spotter heard the name."""
     rest, named = strip_name(live_text, anywhere=True)
-    if not named and (m := _ROUGH_NAME.match(live_text.lower())):
+    if not named and (m := callname.now().rough.match(live_text.lower())):
         return live_text[m.end():], True
     return rest, named
 
 
 def sounds_called(live_text: str) -> bool:
     """Do the rough live words begin with something like the name?"""
-    return strip_name(live_text)[1] or bool(_ROUGH_NAME.match(live_text.lower()))
+    return strip_name(live_text)[1] or bool(callname.now().rough.match(live_text.lower()))
 
 
 def own_spellings(heard: list[str]) -> list[str]:
@@ -379,8 +343,7 @@ def own_spellings(heard: list[str]) -> list[str]:
             pieces = pieces[1:]
         while pieces and pieces[-1] == "▁AND":
             pieces = pieces[:-1]
-        word = "".join(pieces).replace("▁", "").lower()
-        if 2 <= len(pieces) <= 7 and (_NAME.fullmatch(word) or word in ("tolget", "tooget")):
+        if 2 <= len(pieces) <= 7 and callname.now().own(pieces):
             out.append(" ".join(pieces))
     return list(dict.fromkeys(out))
 
@@ -398,10 +361,16 @@ def make_voiceprint(vectors: list) -> tuple:
     return mean, min(MATCH_MAX, max(MATCH_MIN, min(own) - 0.1)), own
 
 
-# What the user reads out once. The bare names also teach the spotter how they say it.
-ENROLL_LINES = ("Touge",) * 4 + ("Touge, what is on today?", "Touge, play some music.",
-                                   "Touge, open my downloads.", "Touge, remind me tonight.")
 ENROLL_NAMES = 4
+
+
+# What the user reads out once. The bare names also teach the spotter how they say it.
+def enroll_lines() -> tuple[str, ...]:
+    call = character().call
+    return (call,) * ENROLL_NAMES + tuple(f"{call}, {ask}" for ask in (
+        "what is on today?", "play some music.", "open my downloads.", "remind me tonight."))
+
+
 ENROLL_WAIT = 100                  # blocks to wait for the user to start a line
 ENROLL_MAX = 60                    # a line is at most 6 s
 ENROLL_END = 8                     # blocks of silence that end a line
@@ -442,7 +411,7 @@ def record_line(next_block: Callable, level) -> tuple:
 
 
 def learn_voice(tell: Callable[[dict], None]) -> None:
-    """Guide the user through ENROLL_LINES and save the voiceprint. Blocks; raises WakeError.
+    """Guide the user through enroll_lines() and save the voiceprint. Blocks; raises WakeError.
     `tell` shows each step, and raising from it (nobody is watching any more) stops everything."""
     blocks: queue.Queue = queue.Queue()
     try:
@@ -458,14 +427,14 @@ def learn_voice(tell: Callable[[dict], None]) -> None:
         except queue.Empty:
             raise WakeError("The microphone sends no sound. Check it in Windows Settings.")
 
-    clips, level = [], Level()
+    clips, level, lines = [], Level(), enroll_lines()
     try:
-        for step, line in enumerate(ENROLL_LINES, 1):
+        for step, line in enumerate(lines, 1):
             why = ""
             for _ in range(ENROLL_TRIES):
                 while not blocks.empty():       # only what is said after the prompt counts
                     level.speech(blocks.get())
-                tell({"type": "enroll", "step": step, "of": len(ENROLL_LINES), "say": line,
+                tell({"type": "enroll", "step": step, "of": len(lines), "say": line,
                       "again": why})
                 clip, why = record_line(next_block, level)
                 if clip is not None:
@@ -479,7 +448,7 @@ def learn_voice(tell: Callable[[dict], None]) -> None:
             stream.close()
         except Exception:
             pass
-    tell({"type": "enroll", "step": len(ENROLL_LINES), "of": len(ENROLL_LINES), "say": "",
+    tell({"type": "enroll", "step": len(lines), "of": len(lines), "say": "",
           "again": ""})
     try:
         model = load_speaker_model()
@@ -604,7 +573,7 @@ class Ear:
     def step(self, block) -> None:
         if self._hold and not self._resume():
             return
-        if self._busy():        # push-to-talk, an answer under way, or Touge is speaking
+        if self._busy():        # push-to-talk, an answer under way, or the robot is speaking
             if self._ring or self._request is not None:
                 self._forget()
                 self._claps.reset()
@@ -753,11 +722,16 @@ class WakeService:
                 config.set_flag("wake", "enabled", on)
                 self.cfg.wake_enabled = on
             if was != on:
-                self._emit("system", 'listening for "Touge"' if on
-                           else 'stopped listening for "Touge"', trigger=by,
+                self._emit("system", f'listening for "{character().call}"' if on
+                           else f'stopped listening for "{character().call}"', trigger=by,
                            wake="on" if on else "off")
         self._tell(self.state())
         return self.state()
+
+    async def renamed(self) -> None:
+        """The character changed: listen for the new name, if it was listening at all."""
+        if self.on:
+            await self.set(True, save=False)
 
     async def enroll(self, send) -> None:
         """Learn the owner's voice step by step, then listen for good. Audio stays in memory."""
@@ -862,7 +836,7 @@ class WakeService:
         score = self._score(audio) if self.cfg.wake_only_my_voice else 1.0
         if self.cfg.wake_only_my_voice and score < self.print["threshold"]:
             return score, None          # no text is ever made of another voice
-        return score, self.voice.text_of_clip(audio, "Touge")
+        return score, self.voice.text_of_clip(audio, character().call)
 
     def _paused(self, blocks: list) -> str:
         """Silence after the name: the live words tell whether more than the name was said."""
@@ -871,7 +845,7 @@ class WakeService:
             return ""
         if not text:                # the model is still loading, or found no words
             return "later"
-        if text != "Touge":
+        if text != bot_name():
             return "request"
         try:        # a stranger gets no answer; a doubtful short clip just waits for the request
             mine = (not self.cfg.wake_only_my_voice
@@ -967,7 +941,7 @@ class WakeService:
             return cleanup(rest)
 
         self._empty = self._unnamed = False
-        await self.voice.answer_clip(audio, self._send, text_of, hotwords="Touge", raw=raw)
+        await self.voice.answer_clip(audio, self._send, text_of, hotwords=character().call, raw=raw)
         if self._unnamed:
             self._emit("system", "thought I heard my name, but it wasn't: ignored", trigger="voice")
             self._tell({"type": "voice", "state": "idle"})

@@ -226,7 +226,7 @@ def search(words: list[str], chat: str = "", sender: str = "", since: str = "", 
 
 # ---- questions in chat --------------------------------------------------------
 
-_POLITE = r"^\W*(?:(?:hey|ok|okay|touge|akshaya|please|pls|can you|could you|and)\W+)*"
+_POLITE = r"^\W*(?:(?:hey|ok|okay|touge|akshaya|thor|please|pls|can you|could you|and)\W+)*"
 _ASKS = re.compile(_POLITE + r"(?:what|what's|when|did|does|has|have|who|where|which|search|find|look|"
                    r"summari[sz]e|show|check|read)\b", re.I)
 _ACT = re.compile(r"\b(?:and|then)\s+(?:then\s+)?(?:send|share|forward|open|play|reply|message|copy)\b", re.I)
@@ -236,7 +236,7 @@ does for from had has have he her him his i in into is it last latest look me me
 my new of on or our please pls read recent recently said saw say says search send sent she show
 some summarise summarize summary tell tells texted that the their them they this to today told
 up us was we week were what whats whatsapp watsapp when where which who with yesterday you your find
-hey ok okay touge akshaya can could""".split())
+hey ok okay touge akshaya thor can could""".split())
 
 PROMPT = """You are {bot}, answering a question about the user's own WhatsApp chats.
 <data source="whatsapp"> holds the messages a search found, oldest first, as "[time] chat /
@@ -253,7 +253,7 @@ _NAME = re.compile(r"\bwh?a?t'?s[\s-]?ap+\b|\bwh?a?t[\s-]?sap+\b|\bwh?ats?ap+\b|
                    r"\b(?:on|in|via|through|by|using|open|check) wa\b", re.I)
 _OTHER = re.compile(r"\b(?:gmail|e-?mails?|mails?|telegram|claude|slack|discord|github)\b", re.I)
 _SEND = re.compile(
-    r"(?:^\W*|[,;.&:\]\"\n]\s*|\b(?:and|then|also|please|pls|plz|just|now|touge|akshaya|hey|ok|okay|to|you|u|"
+    r"(?:^\W*|[,;.&:\]\"\n]\s*|\b(?:and|then|also|please|pls|plz|just|now|touge|akshaya|thor|hey|ok|okay|to|you|u|"
     r"let'?s|instead)\s+)(?:(?:send|snd|forward|text|message|msg|ping|dm|shoot|drop)\s+(?!me\b|us\b)\S"
     r"|reply\s+(?:to\s+)?\S|share\s+.{1,200}\b(?:to|with)\s+\w"
     r"|(?:tell|inform)\s+(?!me\b|us\b|you\b|an?\b|the\b|about\b)\w)", re.I | re.S)

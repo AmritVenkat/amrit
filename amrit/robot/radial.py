@@ -1,8 +1,8 @@
-"""The robot's menu: a HUD ring of buttons that fans out around Touge (no dropdown list).
+"""The robot's menu: a HUD ring of buttons that fans out around it (no dropdown list).
 
 Main actions sit on an outer arc, quick toggles on a short inner arc, both facing the
 middle of the screen so they never fall off an edge. Display rings and
-tick marks sit behind them. Buttons fly out from Touge one after another (30 ms apart,
+tick marks sit behind them. Buttons fly out from it one after another (30 ms apart,
 a short overshoot), the hovered one grows and its name shows in the readout above the
 ring. Arrow keys / Tab move, Enter runs, Esc or a click outside closes. With Windows
 animations off, it appears at once and nothing turns.
@@ -19,10 +19,8 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from amrit.naming import bot_name
 from amrit.robot.chip import ICON_FONT, MenuItem
+from amrit.robot.face import look
 
-CYAN = QColor("#37D5E3")
-ICE = QColor("#F4F4F0")
-GOLD = QColor("#FFB02E")
 INK = QColor(16, 24, 29, 238)
 HUD = "Bahnschrift"
 
@@ -102,6 +100,7 @@ class RadialMenu(QWidget):
         return max(0.0, min(1.0, el / 0.26))
 
     def paintEvent(self, e):
+        CYAN, ICE, GOLD = (QColor(look()[k]) for k in ("accent", "light", "warm"))
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         now = time.perf_counter() - self.t0
@@ -116,7 +115,7 @@ class RadialMenu(QWidget):
         # soft dark disc so the ring reads on any wallpaper
         disc = QPainterPath()
         disc.addEllipse(c, R_OUT + 34, R_OUT + 34)
-        disc.addEllipse(c, 64, 64)            # leave Touge uncovered
+        disc.addEllipse(c, 64, 64)            # leave the robot uncovered
         disc.setFillRule(Qt.OddEvenFill)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(0, 0, 0, int(110 * ring)))
@@ -155,7 +154,7 @@ class RadialMenu(QWidget):
                           int(-(way * spin * 1.5 + k * 120) * 16), -84 * 16)
         p.restore()
 
-        # links from Touge to each button
+        # links from it to each button
         for i, pt in enumerate(self.pos_):
             t = _back(self._progress(i))
             q = QPointF(c.x() + (pt.x() - c.x()) * t, c.y() + (pt.y() - c.y()) * t)
@@ -197,7 +196,7 @@ class RadialMenu(QWidget):
                 p.drawText(QRectF(b.x() - 8, b.y() - 8, 16, 16), Qt.AlignCenter, it.hint[:2])
         p.setOpacity(fade)
 
-        # readout: the hovered button's name (and hint), or Touge's status
+        # readout: the hovered button's name (and hint), or the robot's status
         if self.hover >= 0:
             it = self.items[self.hover]
             text = it.label.upper()

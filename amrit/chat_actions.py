@@ -14,6 +14,7 @@ import re
 from datetime import date, timedelta
 
 from amrit import jobs, recipes, skills
+from amrit.naming import CHARACTERS, character
 from amrit.actions import find_date
 from amrit.wake import WakeError
 
@@ -39,11 +40,11 @@ to do ONE of these actions now. Return ONLY JSON: {{"action": str, "args": {{...
 - "skill_add": {{"name": str}} (add a skill the user wants to learn)
 - "skill_log": {{"skill": str}} (the user says they spent time learning a skill)
 - "skill_status": {{"skill": str}} (start, pause, resume or finish a skill)
-- "wake_listen": {{"on": bool}} (listening for its name "Touge", hands-free / wake word)
+- "wake_listen": {{"on": bool}} (listening for its name, hands-free / wake word)
 - "none": {{}} for questions, explanations, reminders, tasks, calendar and everything else
 Saved recipes: {recipes}"""
 
-_POLITE = r"^\W*(?:(?:hey|hi|ok(?:ay)?|touge|akshaya|askhaya|amrit|please|pls|now|can you|could you|will you)\W+)*"
+_POLITE = r"^\W*(?:(?:hey|hi|ok(?:ay)?|touge|akshaya|thor|askhaya|amrit|please|pls|now|can you|could you|will you)\W+)*"
 ACTION_LIKE = re.compile(
     r"\b(turn|switch)\b.{0,40}\b(on|off|up|down)\b"
     r"|\b(start|stop|end|cancel|set|enable|disable|begin)\b.{0,40}\b(focus|timer|pomodoro|local)"
@@ -68,6 +69,19 @@ _NOT_A_COMMAND = re.compile(
     _POLITE + r"(how|what|why|when|where|which|who|is|are|does|do|did|should|would|explain|"
     r"tell me|remind me|(add|create|make|set up|set)( me)?( a| an)?( new)? (google )?"
     r"(task|to-?do|reminder|event)|new task)\b|\b(don'?t|do not|never|not yet)\b", re.I)
+
+
+_WHO = "|".join(CHARACTERS)
+_SWITCH = re.compile(
+    _POLITE + r"(?:(?:switch|change|turn|go)(?: (?:back|over|yourself|your (?:character|look|name)|(?:the )?character))*"
+    r" (?:in)?to|become|be|use|wear|set (?:the |your )?character to)"
+    rf" (?:the )?(?P<who>{_WHO})(?: (?:character|mode|look|theme|again|now|please|pls))*\W*$", re.I)
+
+
+def wants_character(text: str) -> str | None:
+    """"switch to Thor", "be Akshaya again": which one. Read from the words, no model needed."""
+    m = _SWITCH.match(text)
+    return m["who"].lower() if m else None
 
 
 def looks_like_action(text: str) -> bool:
@@ -282,7 +296,7 @@ def _number(query: str, text: str, noun: str) -> int | None:
 # ---- doing it --------------------------------------------------------------
 
 def _res(ok: bool, text: str, **more) -> dict:
-    """`text` is Touge's own words. `data` holds names that may come from the web or mail."""
+    """`text` is the assistant's own words. `data` holds names that may come from the web or mail."""
     return {"ok": ok, "text": text, **more}
 
 
@@ -330,6 +344,13 @@ async def execute(daemon, action: str, args: dict, by: str) -> dict:
         if now != args["on"]:
             return _res(False, "Local-only mode is forced on in config.toml, so it stays on.")
         return _res(True, f"Local-only mode is now {'ON' if now else 'off'}.")
+    if action == "character":
+        was = character()
+        now = await daemon.set_character(args["who"], by)
+        if now == was:
+            return _res(True, f"I'm already {now.name}.")
+        return _res(True, f"I'm {now.name} now. {now.tagline}" + (
+            f' Say "{now.call}" to call me.' if daemon.wake.on else ""))
     if action == "wake_listen":
         if args["on"] and by in ("app", "phone"):
             return _res(False, "The microphone can only be switched on at the laptop. You can "
@@ -338,8 +359,9 @@ async def execute(daemon, action: str, args: dict, by: str) -> dict:
             await daemon.wake.set(args["on"], by=by)
         except (WakeError, ValueError, OSError) as e:
             return _res(False, str(e))
-        return _res(True, 'Listening for "Touge" now.' if args["on"]
-                    else 'Stopped listening for "Touge". The microphone is off.')
+        call = character().call
+        return _res(True, f'Listening for "{call}" now.' if args["on"]
+                    else f'Stopped listening for "{call}". The microphone is off.')
     if action == "recipe_run":
         rec = _find_recipe(args["name"])
         if rec is None:

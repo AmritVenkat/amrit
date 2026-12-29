@@ -11,7 +11,7 @@ from pathlib import Path
 
 from rich.console import Console
 
-from amrit.naming import bot_name
+from amrit.naming import bot_name, character
 from amrit import client, config
 
 console = Console(highlight=False)
@@ -97,7 +97,7 @@ def timer_cmd(action: str, minutes: float | None, label: str, no_focus: bool) ->
         r = t["remaining_s"]
         kind = "🎯 Focus" if t["focus"] else "⏱ Timer"
         console.print(f"{kind}: [bold]{t['label']}[/]  {r // 60:02d}:{r % 60:02d} left"
-                      + ("  [dim](Touge's notifications muted)[/]" if t["focus"] else ""))
+                      + ("  [dim](notifications muted)[/]" if t["focus"] else ""))
     else:
         console.print("[dim]No timer running.[/]" if action != "stop" else "⏹ Timer stopped.")
     console.print(f"[dim]Focus today: {res['focus_today_min']:.0f} min[/]")
@@ -178,7 +178,7 @@ def voice_cmd(action: str, words: list[str], seconds: int) -> int:
     return 1
 
 
-# ---- hands-free: say "Touge" ----------------------------------------------------
+# ---- hands-free: say its name ----------------------------------------------------
 
 def wake_enroll() -> int:
     """The same guided steps as the robot's "Teach my voice", shown here."""
@@ -190,20 +190,20 @@ def wake_enroll() -> int:
                 err.print(f"✖ {m['message']}", style="red", markup=False)
                 return 1
             if m["type"] == "enrolled":
-                console.print('[green]✔ I know your voice now, and I\'m listening for "Touge".[/] '
+                console.print('[green]✔ I know your voice now, and I\'m listening for "' + character().call + '".[/] '
                               "Off: touge wake off")
                 return 0
             if m.get("again"):
                 console.print(f"[yellow]! {m['again']}[/]")
             console.print(f"[dim]{m['step']}/{m['of']}[/] Say: [bold]{m['say']}[/]" if m["say"]
                           else "Learning your voice…")
-        err.print("Touge stopped before your voice was saved.")
+        err.print("It stopped before your voice was saved.")
         return 1
 
     try:
         return asyncio.run(go())
     except (client.DaemonNotRunning, OSError):
-        err.print("Touge isn't running. Start it: touge start")
+        err.print(f"{bot_name()} isn't running. Start it: touge start")
         return 1
 
 
@@ -244,14 +244,14 @@ def wake_cmd(action: str) -> int:
     res = _wake_call("wake_state") if action == "status" else \
         _wake_call("wake_set", {"on": action == "on"})
     if res is None:
-        err.print("Touge isn't running. Start it: touge start")
+        err.print(f"{bot_name()} isn't running. Start it: touge start")
         return 1
     if res["type"] == "error":
         err.print(f"✖ {res['message']}", style="red", markup=False)
         return 1
     if res["on"]:
         who = "only your voice" if res["only_my_voice"] else "anyone's voice"
-        console.print(f'[green]Listening for "Touge"[/], answering {who}. Off: touge wake off',
+        console.print(f'[green]Listening for "{character().call}"[/], answering {who}. Off: touge wake off',
                       highlight=False)
         return 0
     console.print("Hands-free is off: the microphone is closed.")
@@ -279,7 +279,7 @@ def autostart_cmd(action: str) -> int:
                     winreg.DeleteValue(k, old)
                 except FileNotFoundError:
                     pass
-            console.print("[green]✔ Touge starts when you sign in[/] (service + tray app).")
+            console.print("[green]✔ It starts when you sign in[/] (service + tray app).")
         elif action == "off":
             for name in (RUN_NAME, *LEGACY_RUN_NAMES):
                 try:
@@ -310,11 +310,11 @@ def add_parsers(sub) -> None:
     vo.add_argument("action", choices=["test", "say", "voices"], nargs="?", default="test")
     vo.add_argument("text", nargs="*", help="what to say (touge voice say)")
     vo.add_argument("--seconds", type=int, default=4)
-    wk = sub.add_parser("wake", help='hands-free: say "Touge" and talk')
+    wk = sub.add_parser("wake", help='hands-free: say its name and talk')
     wk.add_argument("action", choices=["on", "off", "status", "setup", "enroll", "forget"],
                     nargs="?", default="status")
     sub.add_parser("doctor", help="check setup: what works, what's missing, how to fix")
-    au = sub.add_parser("autostart", help="start Touge when you sign in")
+    au = sub.add_parser("autostart", help="start it when you sign in")
     au.add_argument("action", choices=["on", "off", "status"], nargs="?", default="status")
 
 

@@ -15,7 +15,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from amrit.naming import COMMAND, bot_name
-from amrit import __version__, agent_bridge, client, config
+from amrit import __version__, agent_bridge, client, config, naming
 from amrit.render import event_line
 
 console = Console(highlight=False)
@@ -181,7 +181,7 @@ async def _render(stream, level: str) -> str | None:
             console.print(line)
         elif kind == "chunk":
             if not started_text:
-                console.print("[bold cyan]touge ›[/] ", end="")
+                console.print(f"[bold cyan]{bot_name().lower()} ›[/] ", end="")
                 started_text = True
             console.print(msg["text"], end="", markup=False)
         elif kind == "error":
@@ -194,6 +194,25 @@ async def _render(stream, level: str) -> str | None:
                 console.print()
             return msg.get("text", "")
     return None
+
+
+def character_cmd(who: str | None) -> int:
+    """Works without the daemon too: the choice is one word in a file."""
+    try:
+        msg = asyncio.run(client.call("character", {"set": who} if who else {}))
+        if msg["type"] == "error":
+            raise ValueError(msg["message"])
+    except (client.DaemonNotRunning, OSError):
+        if who:
+            naming.set_character(who)
+    except ValueError as e:
+        err.print(f"[red]{escape(str(e))}[/]")
+        return 1
+    now = naming.character()
+    for c in naming.CHARACTERS.values():
+        console.print(("[bold green]● [/]" if c == now else "  ")
+                      + escape(f'{c.name:8} {c.tagline}  (say "{c.call}")'))
+    return 0
 
 
 def contacts_cmd(action: str, name: str | None, phone: str | None, email: str | None) -> int:
@@ -1200,6 +1219,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_parsers(sub)
     add_robot(sub)
 
+    ch = sub.add_parser("character", help="who the assistant is: touge, akshaya or thor")
+    ch.add_argument("who", nargs="?", type=str.lower, choices=list(naming.CHARACTERS))
     st = sub.add_parser("start", help="start everything: daemon, robot, Ollama")
     st.add_argument("--no-robot", action="store_true", help="no app or robot, just the service")
     st.add_argument("--qt", action="store_true", help="use the old Qt robot instead of the app")
@@ -1317,6 +1338,8 @@ def main(argv: list[str] | None = None) -> int:
         return projects_cmd(args.scan, args.name)
     if args.cmd == "files":
         return files_cmd(args.action, args.query, args.full)
+    if args.cmd == "character":
+        return character_cmd(args.who)
     if args.cmd == "privacy":
         return privacy_cmd(args.action)
     if args.cmd == "local":
