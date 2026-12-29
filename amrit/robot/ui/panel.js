@@ -24,7 +24,7 @@ function applyBot(name) {
     h.replaceChildren(...chars.map((c, i) => {
       const s = document.createElement("span");
       s.textContent = c === " " ? "\u00A0" : c;
-      s.style.animationDelay = `${(1.55 + i * Math.min(0.07, 0.6 / chars.length)).toFixed(2)}s`;
+      s.style.animationDelay = `${(1.05 + i * Math.min(0.07, 0.6 / chars.length)).toFixed(2)}s`;
       return s;
     }));
   }
@@ -119,41 +119,33 @@ function onWork(ev) {
 }
 function busy() { return Date.now() - live.last < 4000; }
 
-// ---- web effects -----------------------------------------------------------------
+// ---- road effects ----------------------------------------------------------------
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const NS = "http://www.w3.org/2000/svg";
+function shape(tag, attrs) {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  return n;
+}
 
 function strike() {
-  // a run of work finished: a strand of web shoots from the top of the window onto the
-  // reactor (or the brand orb) and sticks with a small splat
+  // a run of work finished: a road winds down from the top of the window to the reactor (or
+  // the brand mark) and plants a route sign there
   if (reduced.matches || document.hidden) return;
   const box = $("#strike");
   const onCore = $("#view-core").classList.contains("on");
   const orb = $("#orb").getBoundingClientRect();
-  const [x1, y1] = onCore ? Core.center() : [orb.left + orb.width / 2, orb.top + 4];
-  if (onCore) setTimeout(() => Core.flash(), 200);
-  const x0 = x1 + 120 + Math.random() * innerWidth * 0.35;
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  for (const cls of ["glow", "core"]) {
-    const ln = document.createElementNS(ns, "line");
-    ln.setAttribute("x1", x0); ln.setAttribute("y1", -10); ln.setAttribute("x2", x1); ln.setAttribute("y2", y1);
-    ln.setAttribute("class", cls);
-    svg.append(ln);
-  }
-  const g = document.createElementNS(ns, "g");
-  g.setAttribute("class", "splat");
-  g.setAttribute("transform", `translate(${x1},${y1})`);
-  for (let k = 0; k < 8; k++) {
-    const a = (k / 8) * Math.PI * 2, r = 16 + Math.random() * 6;
-    const ln = document.createElementNS(ns, "line");
-    ln.setAttribute("x1", 0); ln.setAttribute("y1", 0);
-    ln.setAttribute("x2", (Math.cos(a) * r).toFixed(1)); ln.setAttribute("y2", (Math.sin(a) * r).toFixed(1));
-    g.append(ln);
-  }
-  const ring = document.createElementNS(ns, "circle");
-  ring.setAttribute("r", 9);
-  g.append(ring);
-  svg.append(g);
+  const [x1, y1] = onCore ? Core.center() : [orb.left + orb.width / 2, orb.bottom + 14];
+  if (onCore) setTimeout(() => Core.flash(), 320);
+  const x0 = x1 + 160 + Math.random() * innerWidth * 0.2, h = y1 + 20, w = x0 - x1, bend = Math.min(150, h * 0.5);
+  const d = `M${x0} -20C${x0} ${h * 0.3 - 20} ${x1 - bend} ${h * 0.15 - 20} ${x1 + w * 0.2 - bend * 0.4} ${h * 0.5 - 20}S${x1 + bend} ${h * 0.75 - 20} ${x1} ${y1}`;
+  const svg = shape("svg", {});
+  for (const cls of ["road", "dash"]) svg.append(shape("path", { d, class: cls, pathLength: cls === "road" ? 100 : 40 }));
+  const place = shape("g", { transform: `translate(${x1},${y1})` }), sign = shape("g", { class: "sign" });
+  sign.append(shape("rect", { x: -15, y: -15, width: 30, height: 30, rx: 4, transform: "rotate(45)" }),
+    shape("path", { d: "M0-12L7-1H-7ZM-9 2H9L7 6H2.2V12H-2.2V6H-7Z" }));
+  place.append(sign);
+  svg.append(place);
   box.replaceChildren(svg);
   box.classList.remove("on");
   void box.offsetWidth;            // restart the animation
@@ -195,7 +187,7 @@ function renderLive() {
   const cw = $("#coreWord");
   cw.textContent = WORD[m];
   cw.className = "core-word" + (m === "needs" ? " gold" : m === "off" ? " off" : "");
-  let line = "Web's ready.";
+  let line = "The road is clear.";
   if (st.offline) line = "The daemon isn't running. Start it from the robot's menu.";
   else if (b) line = live.text;
   else if (st.timer) line = "Focus · " + fmtLeft(st.timer.ends) + " left";

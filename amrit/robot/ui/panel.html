@@ -11,56 +11,20 @@
 </head>
 <body>
 
-<!-- the opening: a spider drops on its thread, shoots web to the edges, a web spins, title -->
+<!-- the opening: the emblem's road climbs the mountain, then the name -->
 <div id="intro" aria-hidden="true">
-  <canvas id="introSparks"></canvas>
-  <svg id="introBolt"></svg>
-  <div class="intro-stage">
-    <div class="shock"></div><div class="shock two"></div>
-    <svg class="runes" viewBox="-160 -160 320 320">
-      <g class="spokes"></g>
-      <g class="spiral"></g>
-    </svg>
-    <svg class="spider" viewBox="-80 -90 160 170" aria-hidden="true">
-      <defs>
-        <radialGradient id="abd" cx=".38" cy=".3" r=".8">
-          <stop offset="0" stop-color="#FF7088"/><stop offset=".55" stop-color="#C81A3A"/><stop offset="1" stop-color="#4A0614"/>
-        </radialGradient>
-        <linearGradient id="carapace" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#565A70"/><stop offset=".5" stop-color="#20222E"/><stop offset="1" stop-color="#0A0A10"/>
-        </linearGradient>
-        <radialGradient id="lens" cx=".45" cy=".4" r=".7">
-          <stop offset="0" stop-color="#FFFFFF"/><stop offset=".35" stop-color="#FF4D6A"/><stop offset="1" stop-color="#3A0610"/>
-        </radialGradient>
-      </defs>
-      <line class="silk" x1="0" y1="-2000" x2="0" y2="-34"/>
-      <g class="legs">
-        <path d="M-14,-12 L-38,-36 L-60,-14 M-15,-6 L-46,-22 L-66,14 M-15,0 L-44,-8 L-62,38 M-13,6 L-36,6 L-48,52"/>
-        <path d="M14,-12 L38,-36 L60,-14 M15,-6 L46,-22 L66,14 M15,0 L44,-8 L62,38 M13,6 L36,6 L48,52"/>
-      </g>
-      <ellipse cx="0" cy="24" rx="26" ry="23" fill="url(#abd)" stroke="#14040A" stroke-width="1.5"/>
-      <g class="etch" fill="none" stroke="rgba(255,255,255,.3)" stroke-width=".9">
-        <path d="M0,22 L0,0 M0,22 L18,10 M0,22 L22,26 M0,22 L14,40 M0,22 L-14,40 M0,22 L-22,26 M0,22 L-18,10"/>
-        <ellipse cx="0" cy="22" rx="7" ry="6"/><ellipse cx="0" cy="22" rx="14" ry="12"/>
-      </g>
-      <rect x="-30" y="-36" width="60" height="44" rx="21" fill="url(#carapace)" stroke="#FF4D6A" stroke-width="1.6"/>
-      <circle cx="-17" cy="-28" r="2" fill="#FF4D6A"/><circle cx="-7" cy="-31" r="2.4" fill="#FF4D6A"/>
-      <circle cx="7" cy="-31" r="2.4" fill="#FF4D6A"/><circle cx="17" cy="-28" r="2" fill="#FF4D6A"/>
-      <ellipse class="eye" cx="-12" cy="-14" rx="7" ry="8" fill="url(#lens)" stroke="#05050A" stroke-width="1.6"/>
-      <ellipse class="eye" cx="12" cy="-14" rx="7" ry="8" fill="url(#lens)" stroke="#05050A" stroke-width="1.6"/>
-      <path d="M-4,6 L-9,6 L-6,13 Z M4,6 L9,6 L6,13 Z" fill="#C81A3A"/>
-    </svg>
-  </div>
-  <h1 class="intro-title" id="introTitle" aria-label="Touge"><span>A</span><span>K</span><span>S</span><span>H</span><span>A</span><span>Y</span><span>A</span></h1>
-  <p class="intro-sub">Web's ready.</p>
+  <svg class="intro-mark" viewBox="0 30 1000 870"><path class="mt" d="M507 52L502 49L498 49L493 52L355 284L645 284ZM8 867L8 875L15 880L253 880L255 849L261 818L272 790L288 763L308 740L331 720L357 704L383 694L551 639L555 635L555 628L551 623L518 608L494 591L473 569L454 540L444 512L439 488L439 400L286 400ZM984 880L989 879L992 875L993 871L992 866L714 400L561 400L562 469L567 484L578 494L615 509L643 529L665 554L681 584L687 606L689 622L690 645L687 662L681 684L674 699L666 714L652 732L630 751L606 766L425 835L416 842L409 853L407 863L407 880Z"/><path class="rd" d="M701 300L299 300L249 384L456 384L454 481L459 508L466 529L480 552L497 572L522 592L562 611L569 620L572 632L568 645L558 653L381 711L360 721L340 733L313 758L293 784L280 814L271 850L269 880L391 880L391 861L394 847L403 833L415 823L599 751L625 735L647 713L662 687L672 659L674 628L669 599L657 571L636 544L608 523L569 507L560 500L552 490L546 469L544 384L751 384Z"/></svg>
+  <h1 class="intro-title" id="introTitle" aria-label="Touge"><span>T</span><span>O</span><span>U</span><span>G</span><span>E</span></h1>
+  <p class="intro-sub">The mountain is the journey.</p>
   <p class="intro-credit">Built by Amrit</p>
   <button class="intro-skip" id="introSkip">Skip</button>
 </div>
 
 <header class="top">
   <div class="brand">
-    <div class="orb" id="orb"></div>
+    <div class="orb" id="orb"><svg viewBox="0 30 1000 870" aria-hidden="true"><path class="mt" d="M507 52L502 49L498 49L493 52L355 284L645 284ZM8 867L8 875L15 880L253 880L255 849L261 818L272 790L288 763L308 740L331 720L357 704L383 694L551 639L555 635L555 628L551 623L518 608L494 591L473 569L454 540L444 512L439 488L439 400L286 400ZM984 880L989 879L992 875L993 871L992 866L714 400L561 400L562 469L567 484L578 494L615 509L643 529L665 554L681 584L687 606L689 622L690 645L687 662L681 684L674 699L666 714L652 732L630 751L606 766L425 835L416 842L409 853L407 863L407 880Z"/><path class="rd" d="M701 300L299 300L249 384L456 384L454 481L459 508L466 529L480 552L497 572L522 592L562 611L569 620L572 632L568 645L558 653L381 711L360 721L340 733L313 758L293 784L280 814L271 850L269 880L391 880L391 861L394 847L403 833L415 823L599 751L625 735L647 713L662 687L672 659L674 628L669 599L657 571L636 544L608 523L569 507L560 500L552 490L546 469L544 384L751 384Z"/></svg></div>
     <span class="word" id="brandWord">TOUGE</span>
+    <svg class="kanji" viewBox="37 111 932 771" aria-hidden="true"><path d="M768 307V332H969V474H541V332H576V111H768V177H921V307ZM354 644H376V150H520V833H197V873H37V150H197V644H217V115H354ZM546 635V496H963V635H769L859 661Q882 667 906 674Q930 682 954 688L916 834Q818 796 764 779V882H579V635Z"/></svg>
     <a class="credit" href="https://github.com/AmritVenkat">by Amrit</a>
     <span class="pill-link" id="linkPill">LINKING</span>
   </div>
@@ -104,7 +68,7 @@
         <canvas id="coreCanvas" aria-label="Core"></canvas>
         <div class="core-state">
           <div class="core-word" id="coreWord">STANDBY</div>
-          <div class="core-line" id="coreLine">Storm's ready.</div>
+          <div class="core-line" id="coreLine">The road is clear.</div>
         </div>
         <form class="ask" id="ask">
           <i>&#xE945;</i>
