@@ -201,7 +201,7 @@ Laptop details (no field or name changes to the above):
 Left: big clock + date, then the **next event** card (title, start, "in 48 min" countdown, or
 "Now: <title>" if one is running). Middle: **Today** list (time + title, past ones dimmed, the
 current one highlighted). Right: **Claude Code** panel: each session as a row (project, state
-chip: Working spinner / Needs your OK in red with a pulse + one phone vibration when it first
+chip: Working spinner / Needs your OK in amber with a pulse + one phone vibration when it first
 appears / Finished x min ago), and a footer "Today: N turns · M min of Claude work". If
 `hooks` is false: "Claude Code isn't connected yet — on the laptop run: touge hook install".
 Bottom strip: cards waiting, CPU / RAM / battery small bars, local-only badge. No timer ring.

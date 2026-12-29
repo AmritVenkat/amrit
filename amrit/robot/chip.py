@@ -10,13 +10,13 @@ from PySide6.QtCore import (QEasingCurve, QPoint, QPointF, QPropertyAnimation, Q
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QWidget
 
-INK = QColor(18, 20, 23, 244)
+INK = QColor(24, 35, 42, 244)
 LINE = QColor(255, 255, 255, 22)
-TEXT = QColor("#EDE8DE")
-MUTED = QColor("#AAA69D")
-# racing red, guardrail white, steel, sign amber (old names kept so callers need no change)
-MINT, SKY, VIOLET = QColor("#F2383A"), QColor("#F1ECE2"), QColor("#C9D2D8")
-AMBER, CORAL = QColor("#F5B82E"), QColor("#FF9A3D")
+TEXT = QColor("#E9EEF0")
+MUTED = QColor("#A3B1B9")
+# display cyan, armour white, steel, amber (old names kept so callers need no change)
+MINT, SKY, VIOLET = QColor("#37D5E3"), QColor("#F4F4F0"), QColor("#C4D3DB")
+AMBER, CORAL = QColor("#FFB02E"), QColor("#FF8A5C")
 ICON_FONT = "Segoe Fluent Icons"
 UI_FONT = "Segoe UI Variable Text"
 

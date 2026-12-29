@@ -1,9 +1,9 @@
 "use strict";
-// Core view: Touge's reactor (a sphere of ~1600 sparks around a bright core, set in the
-// contour lines of a mountain, inside a tachometer) plus the HUD cards around it. It shows
+// Core view: Touge's reactor (a sphere of ~1600 sparks around a bright core, set in
+// turning display rings, inside a tachometer) plus the HUD cards around it. It shows
 // what Touge is doing:
-//   standby  slow turn, soft breathing          thinking  sparks pull in, lights run the contours
-//   working  fast spin, the needle near the red  speaking  the shell ripples with the words
+//   standby  slow turn, soft breathing          thinking  sparks pull in, lights run the rings
+//   working  fast spin, the needle near the amber  speaking  the shell ripples with the words
 //   needs you  gold                               offline   grey, dim, almost still
 // Motion rules: values glide toward their targets (frame-rate independent), constant
 // spin is linear, nothing flashes faster than a few times a second, and with reduced
@@ -12,8 +12,8 @@
 const Core = (() => {
   const N = 1600;
   const COLORS = {
-    standby: [226, 34, 38], think: [241, 236, 226], work: [255, 48, 44],
-    speak: [255, 128, 108], needs: [245, 184, 46], off: [104, 108, 114], error: [255, 154, 61],
+    standby: [55, 213, 227], think: [220, 230, 234], work: [120, 240, 250],
+    speak: [93, 242, 200], needs: [255, 176, 46], off: [104, 118, 126], error: [255, 138, 92],
   };
   const TARGET = {   // spin speed, jitter, shell scale, core glow
     standby: [0.18, 0.012, 1.0, 0.75], think: [0.35, 0.03, 0.9, 1.0], work: [1.25, 0.02, 1.02, 1.0],
@@ -24,7 +24,7 @@ const Core = (() => {
   let canvas, ctx, w = 0, h = 0, dpr = 1;
   const pts = [];
   let mode = "standby", running = false, last = 0, t = 0, ry = 0;
-  const cur = { speed: 0.18, jitter: 0.01, scale: 1, glow: 0.75, col: [226, 34, 38] };
+  const cur = { speed: 0.18, jitter: 0.01, scale: 1, glow: 0.75, col: [55, 213, 227] };
   let spawn = 1, ripple = 0, flash = 0;
 
   function init() {
@@ -147,50 +147,43 @@ const Core = (() => {
     }
 
     ctx.globalCompositeOperation = "source-over";
-    // the mountain it sits in: contour lines, like a survey map, drifting very slowly
-    const ringR = R * 1.32, turn = reduce.matches ? 0 : t * 0.02;
-    const line = (q, a) => {
-      const rr = ringR * (1.2 + q * 0.13);
-      return rr * (1 + (0.02 + q * 0.012) * Math.sin(a * 3 + turn * 6 + q * 0.35) + 0.018 * q * Math.sin(a * 2 - turn * 4 + 1.3));
-    };
-    for (let q = 0; q < 6; q++) {
-      ctx.strokeStyle = `rgba(241,236,226,${(q === 2 ? 0.16 : 0.1) * (1 - q * 0.17)})`; ctx.lineWidth = q === 2 ? 1.4 : 0.8;
-      ctx.beginPath();
-      for (let i = 0; i <= 90; i++) {
-        const a = (i / 90) * 6.2832, rr = line(q, a);
-        ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+    // the display rings it sits in: broken circles that turn slowly against each other
+    const ringR = R * 1.32, turn = reduce.matches ? 0 : t * 0.08;
+    const GAPS = [[1.2, 3, 1.5, 0.22, 1.2], [1.27, 2, 2.6, 0.12, 5], [1.36, 4, 1.1, 0.16, 1.2], [1.5, 3, 1.7, 0.08, 1]];
+    GAPS.forEach(([q, n, len, a, wide], k) => {
+      ctx.strokeStyle = `rgba(220,230,234,${a})`; ctx.lineWidth = wide; ctx.lineCap = "butt";
+      for (let i = 0; i < n; i++) {
+        const from = (k % 2 ? -1 : 1) * turn * (1 + k * 0.4) + (i / n) * 6.2832 + k;
+        ctx.beginPath(); ctx.arc(cx, cy, ringR * q, from, from + len); ctx.stroke();
       }
-      ctx.stroke();
-    }
-    // thinking: headlights run along the lines, each with its tail light behind it
+    });
+    // thinking: lights run round the rings, each with its trail
     if (mode === "think" && !reduce.matches) {
-      ctx.lineCap = "round";
-      for (let q = 0; q < 5; q++) {
-        const head = t * (1.5 - q * 0.17) * (q % 2 ? -1 : 1) + q * 2.1, dir = q % 2 ? 1 : -1;
+      GAPS.forEach(([q], k) => {
+        const dir = k % 2 ? 1 : -1, head = -dir * t * (1.6 - k * 0.2) + k * 2.1;
         for (let i = 0; i < 9; i++) {
-          const a = head + dir * i * 0.045, b = a + dir * 0.045;
-          ctx.strokeStyle = `rgba(226,34,38,${0.9 * (1 - i / 9)})`; ctx.lineWidth = 2.6 - i * 0.2;
-          ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * line(q, a), cy + Math.sin(a) * line(q, a));
-          ctx.lineTo(cx + Math.cos(b) * line(q, b), cy + Math.sin(b) * line(q, b)); ctx.stroke();
+          const a = head + dir * i * 0.05, b = a + dir * 0.055;
+          ctx.strokeStyle = `rgba(55,213,227,${0.9 * (1 - i / 9)})`; ctx.lineWidth = 3 - i * 0.2;
+          ctx.beginPath(); ctx.arc(cx, cy, ringR * q, Math.min(a, b), Math.max(a, b)); ctx.stroke();
         }
-        ctx.fillStyle = "#FFF6E4"; ctx.beginPath();
-        ctx.arc(cx + Math.cos(head) * line(q, head), cy + Math.sin(head) * line(q, head), 2.4, 0, 6.2832); ctx.fill();
-      }
+        ctx.fillStyle = "#FFF1C2"; ctx.beginPath();
+        ctx.arc(cx + Math.cos(head) * ringR * q, cy + Math.sin(head) * ringR * q, 2.6, 0, 6.2832); ctx.fill();
+      });
     }
 
-    // the tachometer round the sphere: 270 degrees of ticks, red line at the top end, and a
+    // the tachometer round the sphere: 270 degrees of ticks, amber at the top end, and a
     // needle that follows how hard Touge is working
     const A0 = Math.PI * 0.75, SWEEP = Math.PI * 1.5;
     ctx.lineCap = "butt";
     for (let i = 0; i <= 54; i++) {
-      const a = A0 + (i / 54) * SWEEP, big = i % 6 === 0, red = i >= 45;
-      ctx.strokeStyle = red ? `rgba(226,34,38,${big ? 1 : 0.75})` : `rgba(241,236,226,${big ? 0.75 : 0.3})`;
+      const a = A0 + (i / 54) * SWEEP, big = i % 6 === 0, high = i >= 45;
+      ctx.strokeStyle = high ? `rgba(255,176,46,${big ? 1 : 0.75})` : `rgba(220,230,234,${big ? 0.75 : 0.3})`;
       ctx.lineWidth = big ? 2.4 : 1.2;
       const l = big ? 13 : 6;
       ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * ringR, cy + Math.sin(a) * ringR);
       ctx.lineTo(cx + Math.cos(a) * (ringR + l), cy + Math.sin(a) * (ringR + l)); ctx.stroke();
     }
-    ctx.strokeStyle = "rgba(226,34,38,0.85)"; ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(255,176,46,0.85)"; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(cx, cy, ringR + 17, A0 + (45 / 54) * SWEEP, A0 + SWEEP); ctx.stroke();
     const rev = Math.min(1, cur.speed / 1.45) + (cur.speed > 0.6 && !reduce.matches ? 0.02 * Math.sin(t * 11) : 0);
     const na = A0 + Math.max(0, rev) * SWEEP;

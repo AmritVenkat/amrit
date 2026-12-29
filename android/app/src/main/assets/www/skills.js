@@ -16,7 +16,7 @@ const FLAME = `<svg class="flame" viewBox="0 0 120 120" aria-hidden="true">
 
 const STATUS = { learning: "Learning", planned: "Planned", paused: "Paused", done: "Done" };
 const ORDER = { learning: 0, planned: 1, paused: 2, done: 3 };
-const WHEEL = ["#E0262B", "#5FA8D3", "#F5B82E", "#4FBF8B", "#B49AE0", "#8F959C"];
+const WHEEL = ["#F2745A", "#5FA8D3", "#FFB02E", "#4FBF8B", "#B49AE0", "#8F959C"];
 
 let data = null, dataAt = 0;
 let sheet = null;       // null | { add: true } | { id }

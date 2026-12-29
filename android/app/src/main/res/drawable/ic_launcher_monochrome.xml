@@ -1,14 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed icons: the emblem in one colour, the gap round the road keeps it readable. -->
+<!-- Written by scripts/make_helmet.py: change the plates there. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <group android:scaleX="0.054" android:scaleY="0.054" android:translateX="27" android:translateY="26">
-        <path android:fillColor="#FFFFFF"
-            android:pathData="M507 52L502 49L498 49L493 52L355 284L645 284ZM8 867L8 875L15 880L253 880L255 849L261 818L272 790L288 763L308 740L331 720L357 704L383 694L551 639L555 635L555 628L551 623L518 608L494 591L473 569L454 540L444 512L439 488L439 400L286 400ZM984 880L989 879L992 875L993 871L992 866L714 400L561 400L562 469L567 484L578 494L615 509L643 529L665 554L681 584L687 606L689 622L690 645L687 662L681 684L674 699L666 714L652 732L630 751L606 766L425 835L416 842L409 853L407 863L407 880Z" />
-        <path android:fillColor="#FFFFFF"
-            android:pathData="M701 300L299 300L249 384L456 384L454 481L459 508L466 529L480 552L497 572L522 592L562 611L569 620L572 632L568 645L558 653L381 711L360 721L340 733L313 758L293 784L280 814L271 850L269 880L391 880L391 861L394 847L403 833L415 823L599 751L625 735L647 713L662 687L672 659L674 628L669 599L657 571L636 544L608 523L569 507L560 500L552 490L546 469L544 384L751 384Z" />
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="54" android:translateY="54" android:scaleX="0.8" android:scaleY="0.8">
+        <path android:fillColor="#FFFFFF" android:pathData="M-29.38 -10.85L-26.5 -12.38L-26.88 12.19L-30.34 7.58L-32.06 -0.48L-31.68 -7.97Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M29.38 -10.85L26.5 -12.38L26.88 12.19L30.34 7.58L32.06 -0.48L31.68 -7.97Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M-30.05 -8.54L-28.9 -9.31L-28.8 8.93L-29.95 6.82L-30.72 -0.48Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M30.05 -8.54L28.9 -9.31L28.8 8.93L29.95 6.82L30.72 -0.48Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M-20.74 -27.94L-24.96 -20.45L-22.66 -12L-18.82 -13.34L-19.97 -20.45Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M20.74 -27.94L24.96 -20.45L22.66 -12L18.82 -13.34L19.97 -20.45Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M-25.15 -19.49L-27.26 -12.38L-26.5 -9.31L-23.42 -11.62Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M25.15 -19.49L27.26 -12.38L26.5 -9.31L23.42 -11.62Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M0 -23.33L-8.45 -23.33L-10.37 -33.89L-14.59 -31.78L-13.44 -20.45L-10.56 -8.54L-4.99 -6.05L0 -6.05L0 -6.05L4.99 -6.05L10.56 -8.54L13.44 -20.45L14.59 -31.78L10.37 -33.89L8.45 -23.33L0 -23.33Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M-14.59 -31.78L-10.37 -33.89L-9.41 -27.36L-14.21 -25.25Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M14.59 -31.78L10.37 -33.89L9.41 -27.36L14.21 -25.25Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M0 -37.54L-7.3 -37.15L-9.98 -34.18L-8.83 -27.74L-5.95 -27.55L-4.99 -28.9L0 -28.9L0 -28.9L4.99 -28.9L5.95 -27.55L8.83 -27.74L9.98 -34.18L7.3 -37.15L0 -37.54Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M-16.13 0.48L-8.45 2.4L-5.38 5.47L-7.3 6.62L-12.86 5.66Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M16.13 0.48L8.45 2.4L5.38 5.47L7.3 6.62L12.86 5.66Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M-16.7 -10.85L-11.9 -8.93L-9.41 -2.21L-14.4 -3.46Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M16.7 -10.85L11.9 -8.93L9.41 -2.21L14.4 -3.46Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M-19.01 -11.71L-17.66 -11.23L-15.36 -3.74L-16.7 -4.03Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M19.01 -11.71L17.66 -11.23L15.36 -3.74L16.7 -4.03Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M-26.3 5.86L-19.2 10.85L-11.52 16.99L-14.98 19.1L-15.55 27.17L-24 16.99Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M26.3 5.86L19.2 10.85L11.52 16.99L14.98 19.1L15.55 27.17L24 16.99Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M-26.11 8.35L-19.78 12.77L-20.54 18.14L-24.58 14.88Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M26.11 8.35L19.78 12.77L20.54 18.14L24.58 14.88Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M-23.42 18.34L-19.78 19.68L-16.13 28.13L-17.47 27.94L-21.89 23.33Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M23.42 18.34L19.78 19.68L16.13 28.13L17.47 27.94L21.89 23.33Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M-21.5 22.94L-17.47 26.02L-16.9 28.32L-17.86 28.13Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M21.5 22.94L17.47 26.02L16.9 28.32L17.86 28.13Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M0 10.46L-4.03 10.75L-11.9 12.96L-10.94 18.34L-8.06 27.17L-5.38 29.09L-3.07 25.63L0 25.63L0 25.63L3.07 25.63L5.38 29.09L8.06 27.17L10.94 18.34L11.9 12.96L4.03 10.75L0 10.46Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M-11.9 12.96L-10.94 18.34L-8.06 27.17L-6.91 27.94L-8.45 17.95L-9.79 14.11Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M11.9 12.96L10.94 18.34L8.06 27.17L6.91 27.94L8.45 17.95L9.79 14.11Z" />
     </group>
 </vector>

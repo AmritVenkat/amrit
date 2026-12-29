@@ -9,7 +9,7 @@ const skPlanning = new Set();
 const SK_STATUS = ["planned", "learning", "paused", "done"];
 const SK_ORDER = { learning: 0, planned: 1, paused: 2, done: 3 };
 // donut slices: validated against the dark surface (dataviz validate_palette.js)
-const SK_HUES = ["#E0262B", "#2b9fc9", "#c98500", "#7d70e0", "#1f9e70"];
+const SK_HUES = ["#F2745A", "#2b9fc9", "#c98500", "#7d70e0", "#1f9e70"];
 const SK_OTHER = "#5b6b7c";
 
 function sv(tag, attrs = {}, ...kids) {

@@ -1,28 +1,28 @@
 """Touge's look and motion, drawn with QPainter (vector, sharp at any size, no image files).
 
-A rider's full-face helmet: black shell with the Touge emblem on the brow, racing-red jaw with a
-white pinstripe, two tall headlight eyes behind the visor, a red scarf in the wind and one glove.
-Map contour lines lie behind it. The same drawing as desktop/src/robot/face.rs and the phone's
-robot.js, so keep the numbers in step.
+A Japanese mecha helmet: white armour over carbon, the pass (峠) on the forehead, amber eyes and a
+cyan display behind the visor, one armoured hand. A ring turns behind it. The same drawing as
+desktop/src/robot/face.rs and the phone's robot.js, so keep the numbers in step. The plates are in
+helmet.py, written by scripts/make_helmet.py.
 
 What each state looks like:
-  * idle       sways gently, blinks, glances, a glint in the headlights
-  * listening  headlights widen and turn red
-  * thinking   headlights narrow, small lights run along the contour lines
-  * working    leans into corners, a road with a red tail light runs round it
-  * needs you  amber headlights, amber badge, waves at you every few seconds
-  * happy      smiling lights, waves, a bounce
-  * worried    tilted orange headlights
-  * asleep     head down, scarf hanging, lights off, zzz
-  * strike()   a task finished: the glove points up and a mountain road runs out to a road sign
+  * idle       sways gently, blinks, glances, a glint in one eye
+  * listening  eyes widen and turn mint
+  * thinking   eyes narrow, a wave of ticks runs round the ring
+  * working    leans from side to side, cyan eyes, an amber light races round the ring
+  * needs you  orange eyes, amber badge, waves at you every few seconds
+  * happy      smiling eyes, waves, a bounce
+  * worried    tilted coral eyes
+  * asleep     head down, display dim, zzz
+  * strike()   a task finished: the hand points up and a lit road runs out to a road sign
   * shield()   guarding (asked before acting, or blocked something): an amber warning sign opens
-  * hover      one headlight circles it while the pointer is on it
+  * hover      one light circles it while the pointer is on it
 
 Motion rules (Emil Kowalski's animation philosophy, adapted to a desktop mascot):
   * state changes are springs, so a mood can change mid-transition without jumping
-  * constant motion (road ring, scarf) is linear
+  * constant motion (the ring) is linear
   * idle stays quiet: a glint every few seconds, no constant flashing
-  * reduced motion (Windows "Show animations" off): no flutter, glints, roads or orb; moods read
+  * reduced motion (Windows "Show animations" off): no glints, roads or orb; moods read
     through eye colour and shape, busy shows as a still ring
 """
 
@@ -36,14 +36,16 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (QBrush, QColor, QFont, QLinearGradient, QPainter,
                            QPainterPath, QPen, QPolygonF, QRadialGradient)
 
+from amrit.robot.helmet import EYE, GLASS, HUD, KANJI, PLATES, VISOR
+
 MOODS = ("idle", "listening", "thinking", "working", "needs_you", "happy", "worried", "asleep")
 
-GOLD, RED, RED_DEEP = "#F5B82E", "#D7141A", "#8F0C11"
-WHITE, LAMP, TAIL = "#F1ECE2", "#FFE7BE", "#FF2A26"
-INK = QColor(6, 7, 9)
+GOLD, CYAN, WHITE = "#FFB02E", "#37D5E3", "#F4F4F0"
+SLATE, STEEL = "#141C22", "#8D99A1"
+INK = QColor(9, 13, 16)
 GLOW = {
-    "idle": LAMP, "listening": "#FF7A6B", "thinking": "#CFE0EA", "working": "#FF5A48",
-    "needs_you": GOLD, "happy": "#FFFFFF", "worried": "#FF9A3D", "asleep": "#6A6E74",
+    "idle": GOLD, "listening": "#5DF2C8", "thinking": "#BFEFFF", "working": CYAN,
+    "needs_you": "#FF8A1F", "happy": "#FFE08A", "worried": "#FF6B4A", "asleep": "#66747D",
 }
 
 # target pose per mood: eye openness, eye width, look x, look y, tilt (deg, worried)
@@ -58,7 +60,7 @@ POSE = {
     "asleep":    (0.00, 1.00,  0.0,  0.4,  0.0),
 }
 BUSY = ("thinking", "working")
-# the glove per mood: wrist x, wrist y, hand x, hand y (in the 120x128 box)
+# the hand per mood: wrist x, wrist y, hand x, hand y (in the 120x128 box)
 ARM = {
     "idle":      (103, 113, 101, 101),
     "listening": (108, 92, 103, 80),
@@ -70,20 +72,6 @@ ARM = {
     "asleep":    (96, 118, 88, 117),
 }
 STRIKE_S, SHIELD_S = 1.1, 1.4      # how long a strike / shield pulse is drawn
-
-# the Touge emblem as polygons in a 1000 x 880 box: the mountain, and the road that makes the T
-MOUNTAIN = (
-    "507,52 498,49 355,284 645,284",
-    "8,867 8,875 15,880 253,880 261,818 288,763 331,720 383,694 551,639 555,628 494,591 454,540 "
-     "439,488 439,400 286,400",
-    "984,880 992,875 992,866 714,400 561,400 567,484 643,529 681,584 689,622 687,662 674,699 "
-     "652,732 606,766 425,835 409,853 407,880",
-)
-ROAD = (
-    "701,300 299,300 249,384 456,384 454,481 466,529 497,572 562,611 572,632 558,653 381,711 "
-     "340,733 293,784 271,850 269,880 391,880 394,847 415,823 599,751 647,713 672,659 669,599 "
-     "657,571 636,544 608,523 569,507 552,490 546,469 544,384 751,384",
-)
 
 
 class Spring:
@@ -114,35 +102,26 @@ def _alpha(col, a: float) -> QColor:
     return c
 
 
-def _polys(shape) -> QPainterPath:
-    path = QPainterPath()
-    path.setFillRule(Qt.OddEvenFill)
-    for text in shape:
-        path.addPolygon(QPolygonF([QPointF(*map(float, xy.split(","))) for xy in text.split()]))
-        path.closeSubpath()
-    return path
+def _poly(points, sx: float = 1.0, sy: float = 1.0) -> QPolygonF:
+    return QPolygonF([QPointF(x * sx, y * sy) for x, y in points])
 
 
-_EMBLEM: list[QPainterPath] = []
-
-
-def draw_emblem(p: QPainter, x: float, y: float, size: float, mountain, road) -> None:
-    """The Touge emblem, `size` wide, centred on x, y."""
-    if not _EMBLEM:
-        _EMBLEM.extend((_polys(MOUNTAIN), _polys(ROAD)))
+def draw_kanji(p: QPainter, x: float, y: float, size: float, col) -> None:
+    """峠, `size` wide, centred on x, y."""
     p.save()
     p.translate(x, y)
     p.scale(size / 1000, size / 1000)
-    p.translate(-500, -465)
+    p.translate(-500, -500)
     p.setPen(Qt.NoPen)
-    for path, col in zip(_EMBLEM, (mountain, road)):
-        p.fillPath(path, QColor(col))
+    p.setBrush(QColor(col))
+    for shape in KANJI:
+        p.drawPolygon(_poly(shape))
     p.restore()
 
 
 def draw_road(p: QPainter, a: QPointF, b: QPointF, grow: float, alpha: float, width: float,
               bend: float) -> None:
-    """A red mountain road with a dashed centre line, winding from a towards b."""
+    """A mountain road at night: slate between two lit edges, winding from a towards b."""
     if alpha <= 0 or grow <= 0:
         return
     dx, dy = b.x() - a.x(), b.y() - a.y()
@@ -154,7 +133,7 @@ def draw_road(p: QPainter, a: QPointF, b: QPointF, grow: float, alpha: float, wi
         pts.append(QPointF(a.x() + dx * u - dy / n * off, a.y() + dy * u + dx / n * off))
     line = QPolygonF(pts)
     p.setBrush(Qt.NoBrush)
-    for col, k, w in ((INK, 0.55, 1.35), (RED, 1.0, 1.0)):
+    for col, k, w in ((INK, 0.55, 1.35), (CYAN, 1.0, 1.0), ("#1B262D", 1.0, 0.7)):
         p.setPen(_pen(_alpha(col, k * alpha), width * w))
         p.drawPolyline(line)
     pen = QPen(_alpha(WHITE, 0.9 * alpha), width * 0.12, Qt.CustomDashLine, Qt.FlatCap)
@@ -164,7 +143,7 @@ def draw_road(p: QPainter, a: QPointF, b: QPointF, grow: float, alpha: float, wi
 
 
 def road_sign(p: QPainter, c: QPointF, r: float, alpha: float) -> None:
-    """Where the road ends: an amber diamond road sign with the emblem on it."""
+    """Where the road ends: an amber diamond road sign with the pass on it."""
     if alpha <= 0 or r <= 0:
         return
     p.save()
@@ -172,7 +151,7 @@ def road_sign(p: QPainter, c: QPointF, r: float, alpha: float) -> None:
     p.setPen(_pen(INK, r * 0.22))
     p.setBrush(QColor(GOLD))
     p.drawPolygon(_diamond(c, r))
-    draw_emblem(p, c.x(), c.y(), r * 0.95, INK, INK)
+    draw_kanji(p, c.x(), c.y(), r * 0.95, INK)
     p.restore()
 
 
@@ -213,14 +192,13 @@ class FaceState:
         self.springs = {
             "eye": Spring(e), "eye_w": Spring(w), "look_x": Spring(lx, 120, 22),
             "look_y": Spring(ly, 120, 22), "tilt": Spring(tilt), "bob": Spring(0.0, 260, 16),
-            "busy": Spring(0.0, 90, 19),     # road ring presence, eases in and out
+            "busy": Spring(0.0, 90, 19),     # how fast the ring turns, eases in and out
             "squash": Spring(0.0, 300, 18),
-            "wing": Spring(0.0, 220, 14),    # 0 calm .. 1 scarf flying
             "guard": Spring(0.0, 200, 22),   # shield: eyes narrow
             "orb": Spring(0.0, 140, 20),     # hover orb presence
-            "hraise": Spring(0.0, 160, 15),  # the glove points up (strike)
+            "hraise": Spring(0.0, 160, 15),  # the hand points up (strike)
             "hrest": Spring(0.0, 120, 20),   # head down, asleep
-            # the glove and its wrist (springs, so poses blend)
+            # the hand and its wrist (springs, so poses blend)
             "hx": Spring(101.0, 140, 20), "hy": Spring(101.0, 140, 20),
             "ex": Spring(103.0, 140, 20), "ey": Spring(113.0, 140, 20),
             "wave": Spring(0.0, 120, 18),    # 0 still .. 1 waving
@@ -236,7 +214,6 @@ class FaceState:
         if mood == "happy" and not self.reduced_motion:
             self.springs["bob"].vel = -300.0   # hop
             self.springs["squash"].vel = 6.0
-            self.springs["wing"].vel = 9.0
         if mood == "needs_you":
             self.nudge_at = self.t + 0.2
 
@@ -246,7 +223,6 @@ class FaceState:
         if self.reduced_motion:
             return
         self.strike_t = self.t
-        self.springs["wing"].vel = 12.0
         self.springs["squash"].vel = -5.0
         self.springs["hraise"].vel = 16.0
 
@@ -281,7 +257,7 @@ class FaceState:
             self.blink = (bt / 0.07 if bt < 0.07 else max(0.0, 1 - (bt - 0.07) / 0.12)
                           if bt < 0.19 else 0.0)
 
-        # idle: a tiny glint in a headlight every few seconds
+        # idle: a tiny glint in one eye every few seconds
         if (self.mood in ("idle", "listening", "needs_you") and not rm and not self.offline
                 and self.t >= self.spark_at):
             self.spark_until = self.t + 0.22
@@ -296,7 +272,6 @@ class FaceState:
         sp["eye_w"].target, sp["tilt"].target = w * (1.15 if guarding else 1.0), tilt
         sp["look_x"].target, sp["look_y"].target = lx, ly
         sp["busy"].target = 1.0 if (self.mood in BUSY and not self.offline) else 0.0
-        sp["wing"].target = 0.8 if self.mood == "happy" else 0.0
         sp["guard"].target = 1.0 if guarding else 0.0
         sp["orb"].target = 1.0 if (self.hover and not rm and not self.offline) else 0.0
         sp["bob"].target = sp["squash"].target = 0.0
@@ -342,9 +317,9 @@ class FaceState:
             p.setPen(Qt.NoPen)
             fa = 1 - since_strike / 0.5
             rg = QRadialGradient(QPointF(cx, cy - 10), 70)
-            rg.setColorAt(0.0, _alpha(LAMP, 0.5 * fa))
-            rg.setColorAt(0.5, _alpha(RED, 0.2 * fa))
-            rg.setColorAt(1.0, _alpha(RED, 0))
+            rg.setColorAt(0.0, _alpha(WHITE, 0.45 * fa))
+            rg.setColorAt(0.5, _alpha(CYAN, 0.2 * fa))
+            rg.setColorAt(1.0, _alpha(CYAN, 0))
             p.setBrush(QBrush(rg))
             p.drawEllipse(QPointF(cx, cy - 10), 70, 66)
 
@@ -360,18 +335,12 @@ class FaceState:
         orb = max(0.0, min(1.0, sp["orb"].value))
         rest = max(0.0, min(1.0, sp["hrest"].value))
 
-        self._contours(p, cx, cy, busy)
-        if busy > 0.01:
-            self._road_ring(p, cx, cy, busy, back=True)
+        self._ring(p, cx, cy, busy)
         if orb > 0.01:
             self._orb(p, cx, cy, orb, back=True)
 
-        self._rider(p, bob + breathe, rest)
+        self._pilot(p, bob + breathe, rest)
 
-        if busy > 0.01:
-            self._road_ring(p, cx, cy, busy, back=False)
-            if self.mood == "thinking" and not rm:
-                self._lights(p, cx, cy, busy)
         if orb > 0.01:
             self._orb(p, cx, cy, orb, back=False)
 
@@ -397,34 +366,56 @@ class FaceState:
             self._pill(p, self.timer_text)
         p.restore()
 
-    # ---- the rider -------------------------------------------------------------
+    # ---- the helmet ------------------------------------------------------------
 
     def _shade(self, col) -> QColor:
         c, d = QColor(col), 0.55 if self.offline else 1.0
         return QColor(int(c.red() * d), int(c.green() * d), int(c.blue() * d))
 
     def _rim(self, a: float) -> QColor:
-        """Edge light, so a black helmet reads on a black wallpaper."""
-        return _alpha(_mix(QColor(WHITE), QColor(self.glow), 0.45), a * (0.55 if self.offline else 1))
+        """Edge light, so the dark parts read on a dark wallpaper."""
+        return _alpha(_mix(QColor(WHITE), QColor(self.glow), 0.5), a * (0.55 if self.offline else 1))
 
-    def _contour(self, q: int, a: float) -> float:
-        """How far contour line q lies from the centre at angle a."""
-        turn = 0.0 if self.reduced_motion else self.t * 0.12
-        return (30 + q * 6.5) * (1 + (0.03 + 0.012 * q) * math.sin(a * 3 + turn + q * 0.4)
-                                 + 0.014 * q * math.sin(a * 2 - turn + 1.3))
+    def _ring(self, p, cx, cy, busy):
+        """Two arcs that turn faster the busier it is. Thinking runs a wave of ticks round the
+        ring, working sends a light round the rim."""
+        d, t = 0.55 if self.offline else 1.0, 0.0 if self.reduced_motion else self.t
 
-    def _on_contour(self, cx, cy, q, a) -> QPointF:
-        r = self._contour(q, a)
-        return QPointF(cx + r * math.cos(a), cy + r * math.sin(a))
+        def pen(col, a, w):
+            p.setPen(QPen(_alpha(col, a), w, Qt.SolidLine, Qt.FlatCap))
 
-    def _contours(self, p, cx, cy, busy):
-        """The mountain behind it, drawn as on a survey map."""
-        a = 0.10 if self.offline else 0.20 + 0.08 * busy
+        def arc(r, start, sweep):           # degrees, clockwise like the other two drawings
+            p.drawArc(QRectF(cx - r, cy - r, 2 * r, 2 * r), int(-start * 16), int(-sweep * 16))
+
+        p.setBrush(_alpha(SLATE, 0.62))
+        pen(STEEL, 0.6 * d, 0.8)
+        p.drawEllipse(QPointF(cx, cy), 44, 44)
+        for side in (-1, 1):
+            for i in range(0, 9, 2):
+                p.fillRect(QRectF(cx + side * 42 - 3.9 + i % 3 * 2.6, cy - 3.9 + i // 3 * 2.6, 2.6, 2.6),
+                           _alpha(STEEL, 0.7 * d))
         p.setBrush(Qt.NoBrush)
-        for q in range(1, 5):
-            p.setPen(QPen(_alpha(WHITE, a * (1.5 if q == 2 else 1)), 1.0 if q == 2 else 0.7))
-            p.drawPolygon(QPolygonF([self._on_contour(cx, cy, q, i * math.pi / 18)
-                                     for i in range(36)]))
+        turn = (t * (10 + 80 * busy)) % 360
+        pen(self.glow, (0.55 + 0.4 * busy) * d, 1.8)
+        for k in (0, 180):
+            arc(47.5, turn + k + 200, 50 + 30 * busy)
+        if busy < 0.01:
+            return
+        if self.mood == "thinking":
+            for i in range(36):
+                a = math.radians(i * 10)
+                wave = 0.5 + 0.5 * math.sin(a * 3 - t * 5)
+                pen(self.glow, busy * (0.2 + 0.7 * wave), 1.3)
+                p.drawLine(*(QPointF(cx + r * math.cos(a), cy + r * math.sin(a)) for r in (50.5, 51 + 4 * wave)))
+        else:
+            head = 35.0 if self.reduced_motion else (self.t * 300) % 360
+            for i in range(8):
+                pen(GOLD, busy * (1 - i / 8), 2.4)
+                arc(52.5, head - i * 12, -12.5)
+            a = math.radians(head)
+            p.setPen(Qt.NoPen)
+            p.setBrush(_alpha("#FFFFFF", busy))
+            p.drawEllipse(QPointF(cx + 52.5 * math.cos(a), cy + 52.5 * math.sin(a)), 2.4, 2.4)
 
     def _sway(self) -> float:
         if self.reduced_motion:
@@ -436,7 +427,7 @@ class FaceState:
         return 2 * math.sin(self.t * 1.25) + 2.5 * self.springs["orb"].value * math.sin(self.t * 2.6)
 
     def _free_hand(self) -> tuple[QPointF, QPointF]:
-        """Wrist and hand of the glove, with the wave and the strike blended in."""
+        """Wrist and hand of the hand, with the wave and the strike blended in."""
         sp = self.springs
         e = QPointF(sp["ex"].value, sp["ey"].value)
         h = QPointF(sp["hx"].value, sp["hy"].value)
@@ -451,153 +442,90 @@ class FaceState:
             h = QPointF(h.x() + (108 - h.x()) * r, h.y() + (58 - h.y()) * r)
         return e, h
 
-    def _rider(self, p, oy, rest):
+    def _pilot(self, p, oy, rest):
         sq = self.springs["squash"].value * 0.03
         p.save()
         p.translate(60, 98 + oy + 3 * rest)
         p.rotate(self._sway())
         p.scale(1 + sq, 1 - sq)
-        p.translate(0, -36)
-        self._scarf(p, rest)
+        p.translate(0, -35)
         self._helmet(p)
         p.restore()
         p.save()
         p.translate(0, oy)
-        self._glove(p)
+        self._gauntlet(p)
         p.restore()
 
-    def _scarf(self, p, rest):
-        """Streams back when busy, hangs when asleep."""
-        sp, rm = self.springs, self.reduced_motion
-        wind = (0.3 if rm else 0.35 + 0.65 * max(0.0, min(1.0, sp["busy"].value))
-                + 0.4 * max(0.0, sp["wing"].value)) * (1 - 0.8 * rest)
-        for k, length, w, tone in ((1, 34, 7.5, RED_DEEP), (0, 40, 8.5, RED)):
-            dx, dy = -(0.35 + 0.65 * wind), 0.75 - 0.6 * wind + k * 0.16
-            n = math.hypot(dx, dy)
-            dx, dy = dx / n, dy / n
-            up, low = [], []
-            for i in range(9):
-                u = i / 8
-                wave = 0.0 if rm else math.sin(u * 5 - self.t * (4 + 7 * wind) + k * 1.7) * 4.5 * u
-                x = -12 + dx * length * u - dy * wave
-                y = 33 + dy * length * u + dx * wave
-                half = w * (0.42 + 0.2 * u)
-                up.append(QPointF(x + dy * half, y - dx * half))
-                low.insert(0, QPointF(x - dy * half, y + dx * half))
-            self._inked(p, QPolygonF(up + low), 2.4, tone)
-        band = QPainterPath()
-        band.addRoundedRect(QRectF(-23, 27, 46, 13), 6.5, 6.5)
-        self._inked(p, band, 2.6, RED)
-        fold = QPainterPath(QPointF(-17, 36))
-        fold.quadTo(2, 39.5, 18, 34.5)
-        p.strokePath(fold, _pen(self._shade(RED_DEEP), 1.4))
-
-    def _inked(self, p, shape, width, col):
-        path = shape
-        if isinstance(shape, QPolygonF):
-            path = QPainterPath()
-            path.addPolygon(shape)
-            path.closeSubpath()
-        p.strokePath(path, _pen(INK, width))
-        p.fillPath(path, QBrush(self._shade(col)))
+    def _plates(self, p, first, last):
+        for part, col, width, points in PLATES:
+            if first <= part <= last:
+                if width:
+                    p.setBrush(Qt.NoBrush)
+                    p.setPen(QPen(self._shade(col), width, Qt.SolidLine, Qt.FlatCap, Qt.RoundJoin))
+                    p.drawPolyline(_poly(points))
+                else:
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(self._shade(col))
+                    p.drawPolygon(_poly(points))
 
     def _helmet(self, p):
         lx, ly = self.springs["look_x"].value, self.springs["look_y"].value
-        shell = QPainterPath(QPointF(0, -37))
-        shell.cubicTo(23, -37, 37, -22, 37, 0)
-        shell.cubicTo(37, 14, 34, 24, 24, 31)
-        shell.quadTo(14, 36, 0, 36)
-        shell.quadTo(-14, 36, -24, 31)
-        shell.cubicTo(-34, 24, -37, 14, -37, 0)
-        shell.cubicTo(-37, -22, -23, -37, 0, -37)
-        p.strokePath(shell, _pen(self._rim(0.55), 5))
-        p.strokePath(shell, _pen(INK, 3.2))
-        g = QRadialGradient(QPointF(-13 + lx * 3, -24), 72)
-        for at, col in ((0.0, "#5C626A"), (0.3, "#2C3036"), (1.0, "#0E1013")):
-            g.setColorAt(at, self._shade(col))
-        p.fillPath(shell, QBrush(g))
-        p.save()
-        p.setClipPath(shell, Qt.IntersectClip)
-        for s in (-1, 1):                       # racing-red jaw, white pinstripe over it
-            p.setPen(Qt.NoPen)
-            p.setBrush(self._shade(RED))
-            p.drawPolygon(QPolygonF([QPointF(s * x, y) for x, y in
-                                     ((40, 4), (27, 17), (11, 21), (7, 38), (40, 38))]))
-            p.setPen(_pen(self._shade(WHITE), 1.3))
-            p.drawPolyline(QPolygonF([QPointF(s * x, y) for x, y in
-                                      ((40, 1), (27, 14.5), (9, 18.8))]))
-        p.setPen(_pen(INK, 1.9))
-        for y in (25, 29):                      # chin vents
-            p.drawLine(QPointF(-4.5, y), QPointF(4.5, y))
-        p.restore()
-        draw_emblem(p, lx * 2.4, -26 + ly, 19, self._shade(WHITE), self._shade(RED))
-        visor = QPainterPath(QPointF(-28, -12))
-        visor.quadTo(0, -18, 28, -12)
-        visor.cubicTo(33, -6, 33, 4, 28, 10)
-        visor.quadTo(17, 15, 0, 15)
-        visor.quadTo(-17, 15, -28, 10)
-        visor.cubicTo(-33, 4, -33, -6, -28, -12)
-        p.strokePath(visor, _pen(self._shade("#5A5F66"), 3))
-        v = QLinearGradient(0, -16, 0, 15)
-        v.setColorAt(0.0, QColor(24, 27, 32))
-        v.setColorAt(0.5, QColor(7, 8, 10))
-        v.setColorAt(1.0, QColor(30, 10, 12))
-        p.fillPath(visor, QBrush(v))
-        p.save()
-        p.setClipPath(visor, Qt.IntersectClip)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(_pen(self._rim(0.5), 3))
+        p.drawPolygon(_poly(PLATES[0][3]))      # edge light
+        self._plates(p, 0, GLASS - 1)
+        v = QLinearGradient(0, -5, 0, 13)
+        v.setColorAt(0.0, QColor(6, 16, 20))
+        v.setColorAt(1.0, self._shade("#123E48"))
         p.setPen(Qt.NoPen)
-        for a, xs in ((15, (-27, -15, -25, -37)), (13, (-11, -8, -18, -21))):   # reflections
-            p.setBrush(QColor(255, 255, 255, a))
-            p.drawPolygon(QPolygonF([QPointF(x, y) for x, y in zip(xs, (-20, -20, 18, 18))]))
-        self._eyes(p, lx * 6, -1 + ly * 3)
-        p.restore()
-        p.setPen(_pen(INK, 0.9))
-        p.setBrush(self._shade("#7D838B"))
-        for s in (-1, 1):
-            p.drawEllipse(QPointF(s * 33.5, -1), 2.6, 2.6)
+        p.setBrush(QBrush(v))
+        p.drawPolygon(_poly(VISOR))
+        self._eyes(p, lx * 2.4, ly * 1.6)
+        self._plates(p, GLASS + 1, 99)
 
-    def _eyes(self, p, cx, cy):
-        """Two headlights."""
+    def _eyes(self, p, dx, dy):
+        """Two amber eyes in a cyan display."""
         sp = self.springs
         opened = max(0.0, sp["eye"].value * (1 - self.blink))
-        ew = 8.6 * sp["eye_w"].value
-        col = (QColor(120, 124, 130) if self.offline else
+        col = (QColor(120, 130, 137) if self.offline else
                QColor("#FFFFFF") if self.t - self.flare_t < 0.6 else QColor(self.glow))
+        awake = not self.offline and self.mood != "asleep"
         for side in (-1, 1):
             p.save()
-            p.translate(cx + side * 11.5, cy)
-            p.rotate(side * (sp["tilt"].value + 12 * sp["guard"].value + 9 * sp["busy"].value))
+            p.scale(-side, 1)                   # the shapes are drawn for the left eye
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(_alpha(CYAN, 0.95) if awake else _alpha(STEEL, 0.35), 0.95,
+                          Qt.SolidLine, Qt.FlatCap))
+            p.drawPolyline(_poly(HUD))
+            p.translate(-10 - side * dx, 4.1 + dy)
+            p.rotate(-sp["tilt"].value + 6 * sp["guard"].value)
             if self.mood == "happy" and not self.offline:
-                smile = QPainterPath(QPointF(-5.5, 3))
-                smile.quadTo(0, -6.5, 5.5, 3)
-                p.strokePath(smile, _pen(_alpha(col, 0.35), 6))
-                p.strokePath(smile, _pen(col, 3))
+                for a, w in ((0.35, 5), (1, 2.4)):
+                    p.setPen(_pen(_alpha(col, a), w))
+                    p.drawPolyline(_poly(((-5, 2.2), (0, -2.8), (5, 2.2))))
             elif opened < 0.12:
-                p.setPen(_pen(_alpha(col, 0.85), 2))
-                p.drawLine(QPointF(-5, 2), QPointF(5, 2))
+                p.setPen(_pen(_alpha(col, 0.85), 1.5))
+                p.drawLine(QPointF(-4.6, 0), QPointF(4.6, 1.6))
             else:
-                h = 15 * opened
-                halo = QRadialGradient(QPointF(0, 0), ew * 1.5)
-                halo.setColorAt(0.0, _alpha(col, 0.45))
+                halo = QRadialGradient(QPointF(0, 0), 9)
+                halo.setColorAt(0.0, _alpha(col, 0.55))
                 halo.setColorAt(1.0, _alpha(col, 0))
                 p.setPen(Qt.NoPen)
                 p.setBrush(QBrush(halo))
-                p.drawEllipse(QPointF(0, 0), ew * 1.5, h * 0.95)
-                g = QLinearGradient(0, -h / 2, 0, h / 2)
-                g.setColorAt(0.0, QColor("#FFFFFF"))
-                g.setColorAt(1.0, col)
-                p.setBrush(QBrush(g))
-                r = min(4.0, ew / 2, h / 2)
-                p.drawRoundedRect(QRectF(-ew / 2, -h / 2, ew, h), r, r)
+                p.drawEllipse(QPointF(0, 0), 9, 6.5)
+                for k, tone in ((1, col), (0.55, _mix(col, QColor("#FFFFFF"), 0.75))):
+                    p.setBrush(tone)
+                    p.drawPolygon(_poly([(x + 10, y - 4.1) for x, y in EYE],
+                                        k * sp["eye_w"].value, k * opened * 1.12))
             if side > 0 and self.t < self.spark_until:
                 k = 1 - abs((self.spark_until - self.t) / 0.22 * 2 - 1)
-                gx = ew / 2 - 1
-                p.setPen(_pen(_alpha("#FFFFFF", k), 1))
-                p.drawLine(QPointF(gx - 4 * k, -5), QPointF(gx + 4 * k, -5))
-                p.drawLine(QPointF(gx, -5 - 4 * k), QPointF(gx, -5 + 4 * k))
+                p.setPen(_pen(_alpha("#FFFFFF", k), 0.9))
+                p.drawLine(QPointF(-4 - 4 * k, -2), QPointF(-4 + 4 * k, -2))
+                p.drawLine(QPointF(-4, -2 - 4 * k), QPointF(-4, -2 + 4 * k))
             p.restore()
 
-    def _glove(self, p):
+    def _gauntlet(self, p):
+        """Carbon fingers, a white armour plate over the back, a lit cuff."""
         e, h = self._free_hand()
         p.save()
         p.translate(h)
@@ -606,77 +534,43 @@ class FaceState:
         fingers = [(QPointF(x, -1), QPointF(x * 1.25, -(3.5 if point and i > 1 else ln)))
                    for i, (x, ln) in enumerate(((-4.2, 8), (-1.4, 9.6), (1.4, 9.2), (4.2, 7.4)))]
         fingers.append((QPointF(-4, 3), QPointF(-8.6, -0.6)))
-        palm = QPainterPath()
-        palm.addRoundedRect(QRectF(-6.2, -3.5, 12.4, 11.5), 4.5, 4.5)
-        skin = self._shade("#343940")
-        for col, wide, edge in ((self._rim(0.5), 6, 3.4), (INK, 4.4, 1.8), (skin, 2.9, 0)):
+        palm = _poly(((-6.4, -3), (6.4, -3), (6.8, 3.6), (4.2, 8), (-4.2, 8), (-6.8, 3.6)))
+        p.setBrush(Qt.NoBrush)
+        for col, wide, edge in ((self._rim(0.5), 5.8, 3.2), (INK, 4.4, 1.9), (self._shade("#525C64"), 2.8, 0)):
             p.setPen(_pen(col, wide))
             for a, b in fingers:
                 p.drawLine(a, b)
             if edge:
-                p.strokePath(palm, _pen(col, edge))
-        p.fillPath(palm, QBrush(skin))
+                p.setPen(_pen(col, edge))
+                p.drawPolygon(palm)
         p.setPen(Qt.NoPen)
-        p.setBrush(self._shade(WHITE))          # knuckle guard
-        p.drawRoundedRect(QRectF(-4, -1.8, 8, 3.4), 1.6, 1.6)
-        cuff = QPainterPath()
-        cuff.addRoundedRect(QRectF(-7, 7, 14, 6), 2.2, 2.2)
-        self._inked(p, cuff, 1.8, RED)
-        p.restore()
-
-    def _road_ring(self, p, cx, cy, busy, back: bool):
-        """Busy: a road round it with a car on it. Far side first, near side over the helmet."""
-        rx, ry, rm = 54.0, 15.0, self.reduced_motion
-        ang = 35.0 if rm else (self.t * (300 if self.mood == "working" else 160)) % 360
-        p.save()
-        p.translate(cx, cy + 22)
-        p.rotate(-8)
+        p.setBrush(self._shade(WHITE))
+        p.drawPolygon(palm)
+        p.setBrush(self._shade("#D3D8DA"))
+        p.drawPolygon(_poly(((0, -3), (6.4, -3), (6.8, 3.6), (4.2, 8), (0, 8))))
+        p.setPen(QPen(INK, 1.3, Qt.SolidLine, Qt.FlatCap))
+        p.drawLine(QPointF(-3.2, 1.8), QPointF(3.2, 1.8))
+        cuff = _poly(((-6.4, 7.6), (6.4, 7.6), (7.4, 13), (-7.4, 13)))
         p.setBrush(Qt.NoBrush)
-        box, start = QRectF(-rx, -ry, 2 * rx, 2 * ry), 0 if back else 180 * 16
-        p.setPen(QPen(QColor(44, 48, 53, int(242 * busy)), 6.4, Qt.SolidLine, Qt.FlatCap))
-        p.drawArc(box, start, 180 * 16)
-        dash = QPen(_alpha(WHITE, 0.7 * busy), 0.9, Qt.CustomDashLine, Qt.FlatCap)
-        dash.setDashPattern([5.5, 4.5])
-        dash.setDashOffset(0 if rm else self.t * 44)
-        p.setPen(dash)
-        p.drawArc(box, start, 180 * 16)
-
-        def at(d):
-            return QPointF(rx * math.cos(math.radians(d)), ry * math.sin(math.radians(d)))
-
-        for i in range(22):
-            a, b = at(ang - i * 6), at(ang - (i + 1) * 6)
-            if (a.y() + b.y() < 0) == back:
-                p.setPen(_pen(_alpha(TAIL, busy * (1 - i / 22)), 2.6))
-                p.drawLine(a, b)
-        head = at(ang)
-        if (head.y() < 0) == back:
-            self._lamp(p, head, 6.5, 0.35 * busy, 2.6, busy)
+        p.setPen(_pen(INK, 1.8))
+        p.drawPolygon(cuff)
+        p.setPen(Qt.NoPen)
+        p.setBrush(self._shade("#333B42"))
+        p.drawPolygon(cuff)
+        p.setPen(QPen(self._shade(self.glow), 1.4, Qt.SolidLine, Qt.FlatCap))
+        p.drawLine(QPointF(-5, 10.4), QPointF(5, 10.4))
         p.restore()
 
     @staticmethod
     def _lamp(p, at, halo, halo_a, r, a):
         p.setPen(Qt.NoPen)
-        p.setBrush(_alpha(LAMP, halo_a))
+        p.setBrush(_alpha(CYAN, halo_a))
         p.drawEllipse(at, halo, halo)
         p.setBrush(_alpha("#FFFFFF", a))
         p.drawEllipse(at, r, r)
 
-    def _lights(self, p, cx, cy, busy):
-        """Thinking: headlights run along the contour lines."""
-        for q in range(1, 5):
-            way = 1 if q % 2 else -1
-            head = way * self.t * (2 - q * 0.2) + q * 2.1
-            for i in range(7):
-                a = head - way * i * 0.07
-                p.setPen(_pen(_alpha(RED, busy * (1 - i / 7)), 1.8))
-                p.drawLine(self._on_contour(cx, cy, q, a), self._on_contour(cx, cy, q, a - way * 0.07))
-            p.setPen(Qt.NoPen)
-            p.setBrush(_alpha(LAMP, busy))
-            p.drawEllipse(self._on_contour(cx, cy, q, head), 1.9, 1.9)
-
     def _orb(self, p, cx, cy, orb, back: bool):
-        """Pointed at: one headlight circles it."""
+        """Pointed at: one light circles it."""
         for i in range(6, -1, -1):
             a = self.t * 5 - i * 0.14
             x, y = 50 * math.cos(a), 12 * math.sin(a)
@@ -685,13 +579,13 @@ class FaceState:
             at = QPointF(cx + x, cy + 24 + y)
             if i:
                 p.setPen(Qt.NoPen)
-                p.setBrush(_alpha(TAIL, (1 - i / 7) * orb))
+                p.setBrush(_alpha(CYAN, (1 - i / 7) * orb))
                 p.drawEllipse(at, 2.2 - i * 0.22, 2.2 - i * 0.22)
             else:
-                self._lamp(p, at, 7, 0.3 * orb, 2.6, orb)
+                self._lamp(p, at, 7, 0.35 * orb, 2.6, orb)
 
     def _strike(self, p, since):
-        """A task finished: a road runs out from the glove and plants a road sign."""
+        """A task finished: a road runs out from the hand and plants a road sign."""
         end = QPointF(112, 12)
         fade = 1.0 if since < 0.7 else max(0.0, 1 - (since - 0.7) / (STRIKE_S - 0.7))
         draw_road(p, self._free_hand()[1], end, since / 0.22, fade, 5, 6)
@@ -717,7 +611,7 @@ class FaceState:
             f = QFont("Segoe UI Variable Display", int(7 + 4 * phase))
             f.setWeight(QFont.DemiBold)
             p.setFont(f)
-            p.setPen(QColor(176, 172, 163, int(230 * (1 - phase))))
+            p.setPen(QColor(170, 184, 192, int(230 * (1 - phase))))
             p.drawText(QPointF(cx + 32 + 10 * phase, cy - 32 - 22 * phase), "z")
 
     def _badge(self, p, n):
@@ -727,7 +621,7 @@ class FaceState:
         p.setFont(f)
         wdt = 18 if len(txt) == 1 else 24
         r = QRectF(98 - wdt / 2, 18, wdt, 18)
-        p.setPen(QPen(QColor(18, 20, 23), 2))
+        p.setPen(QPen(QColor(20, 28, 34), 2))
         p.setBrush(QColor(GOLD))
         p.drawRoundedRect(r, 9, 9)
         p.setPen(QColor(40, 26, 0))
@@ -739,7 +633,7 @@ class FaceState:
         p.setFont(f)
         r = QRectF(2, 108, 42, 18)
         p.setPen(QPen(_alpha(WHITE, 0.25), 1))
-        p.setBrush(QColor(18, 20, 23, 240))
+        p.setBrush(QColor(20, 28, 34, 240))
         p.drawRoundedRect(r, 9, 9)
         p.setPen(QColor(WHITE))
         p.drawText(r, Qt.AlignCenter, text)

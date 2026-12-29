@@ -335,24 +335,24 @@ touge timer 25 "DBMS assignment"   # focus timer; stop / status; --no-focus keep
 touge voice test                   # 4 s mic check: shows what Whisper heard
 ```
 
-The robot is called **Touge** (the name shows on the robot, the window, the menu, phone alerts and in chat; the command is `touge`; the old `amrit` command still works and the data folder is still `~/.amrit`). Touge (峠, a mountain pass) is a rider's full-face helmet: black shell with the mountain-road emblem on the brow, racing-red jaw, two headlight eyes behind the visor, a red scarf in the wind and one glove, with map contour lines behind it. The headlights take the mood colour. An original design. When it starts, it sends a mountain road up the screen. Click it and the menu fans out as a ring of HUD buttons (no dropdown): Open Touge, Chat, Inbox, Forecast, Profile, Vault, Activity, Access, Hide, Quit on the outer ring, Focus, Talk, Quick note and Local only on the inner one. Arrow keys and Enter work too. Drag it anywhere and it remembers the spot. It is only a face for the daemon, so closing it stops
+The robot is called **Touge** (the name shows on the robot, the window, the menu, phone alerts and in chat; the command is `touge`; the old `amrit` command still works and the data folder is still `~/.amrit`). Touge (峠, a mountain pass) is a Japanese mecha helmet: white armour over carbon, 峠 on the forehead, two amber eyes in a cyan display behind the visor and one armoured hand, with a ring behind it that turns faster the busier it is. The eyes take the mood colour. An original design. When it starts, it sends a mountain road up the screen. Click it and the menu fans out as a ring of HUD buttons (no dropdown): Open Touge, Chat, Inbox, Forecast, Profile, Vault, Activity, Access, Hide, Quit on the outer ring, Focus, Talk, Quick note and Local only on the inner one. Arrow keys and Enter work too. Drag it anywhere and it remembers the spot. It is only a face for the daemon, so closing it stops
 nothing.
 
-**While it works you can see it.** Thinking runs small headlights along the contour
-lines; working puts a road round it with a car on it. A small chip
+**While it works you can see it.** Thinking runs a wave of ticks round the
+ring; working turns it fast and sends an amber light round the rim. A small chip
 next to it says the current step in plain words with a seconds counter ("Searching the web:
 hackathons India · 4s", "Writing the answer"). It turns into "Done" and fades out when the
-work ends, the glove points up and a red mountain road winds up the screen to a road sign
+work ends, the hand points up and a lit mountain road winds up the screen to a road sign
 (turn the screen-wide road off with `[robot] lightning = false`). Click the chip to see every step.
 
-**The Touge window** is a black HUD that replaces reading output in a terminal (`amrit
-robot`, then any menu item). It opens with a short title sequence (a road draws itself up the
-emblem, the mountain lights up, TOUGE slides in; click or any key
+**The Touge window** is a slate HUD that replaces reading output in a terminal (`amrit
+robot`, then any menu item). It opens with a short title sequence (the helmet's armour plates
+fly in and lock, the amber eyes open, TOUGE slides in; click or any key
 skips it). Tabs sit in a dock along the bottom:
 
 | Tab | What it shows |
 |---|---|
-| Core | Touge's reactor: a sphere of sparks that turns slowly on standby, inside a tachometer ring and contour lines, revs while working, ripples while answering, turns gold when something needs you. Around it: CPU, memory and battery, link status, today at a glance, live activity, and an Ask box |
+| Core | Touge's reactor: a sphere of sparks that turns slowly on standby, inside a tachometer and turning display rings, revs while working, ripples while answering, turns gold when something needs you. Around it: CPU, memory and battery, link status, today at a glance, live activity, and an Ask box |
 | Activity | Every step Touge takes, live, grouped by request; "Problems" shows only failures |
 | Chat | Streaming answers with formatting; says when an answer stayed on this laptop |
 | Inbox | Hackathon and task cards with fit score, deadline, what Yes will do, Yes / No |
@@ -382,12 +382,12 @@ passcode. `.amrit` is not backed up for you: copy `vault\` (it is encrypted) to 
 a USB drive now and then.
 
 Her mood comes from the daemon: **idle** (blinks, glances around), **listening**,
-**thinking** / **working** (lights along the contour lines / a road with a car round it, leaning into corners),
-**needs you** (amber headlights, badge = cards waiting), **happy** (smiling lights, waves, a hop), **worried**
+**thinking** / **working** (ticks round the ring / a light racing round the rim, leaning from side to side),
+**needs you** (orange eyes, badge = cards waiting), **happy** (smiling eyes, waves, a hop), **worried**
 (something due within a day or an error), **asleep** (night hours, focus mode, or daemon
-off; head down, lights off). An amber **warning sign** opens round it when it asks before
-acting or a No is kept; hover over it and one headlight circles it; idle,
-its headlights glint now and then. Motion uses
+off; head down, display dim). An amber **warning sign** opens round it when it asks before
+acting or a No is kept; hover over it and one light circles it; idle,
+its eyes glint now and then. Motion uses
 damped springs so moods blend without jumps; with Windows "Show animations" off it keeps
 still and shows moods by color and face only (no roads, glints or orb). It redraws at 30 fps while moving and drops
 to 6-12 fps at rest.

@@ -1,6 +1,6 @@
 "use strict";
-// The opening for windows that don't have the full-screen one (splash.html): the emblem's red
-// road climbs the mountain, the name lands, then the reactor grows from the centre. About 2.6 s,
+// The opening for windows that don't have the full-screen one (splash.html): the
+// helmet lands, then the name, then the reactor grows from the centre. About 2.6 s,
 // click or any key skips it. The drawing is in panel.html, the motion in panel.css. Off when
 // Windows animations are off.
 

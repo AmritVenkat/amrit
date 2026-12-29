@@ -87,7 +87,7 @@ today; `today_done` says which).
 "pause docker", "how's my learning / what's my streak" (answered from stats, no guessing).
 
 ## UI (window tab "Skills" and phone tab "Skills")
-The Touge theme on both: midnight black, racing red, road-sign amber. Hand-drawn SVG charts, no
+The Touge theme on both: slate panels, display cyan, amber. Hand-drawn SVG charts, no
 chart libraries, no network:
 - **Streak hero**: big flame + current streak days, best streak, "today ✓ / not yet".
 - **Heatmap**: GitHub-style grid of the last 26 weeks (5 intensity levels by minutes), month

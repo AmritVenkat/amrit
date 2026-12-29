@@ -167,7 +167,7 @@ class Panel(QWebEngineView):
         s.setAttribute(QWebEngineSettings.LocalContentCanAccessRemoteUrls, False)
         s.setAttribute(QWebEngineSettings.JavascriptCanOpenWindows, False)
         s.setAttribute(QWebEngineSettings.LocalStorageEnabled, True)
-        page.setBackgroundColor(Qt_color("#020407"))
+        page.setBackgroundColor(Qt_color("#10181D"))
         self.setPage(page)
         # the bot's name goes in before any page script runs, so the header, the intro and
         # the chat box use it from the first frame (the page keeps no storage between opens)

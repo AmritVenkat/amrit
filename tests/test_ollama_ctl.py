@@ -80,7 +80,7 @@ def test_opening_page_matches_the_app():
     assert f"<title>{bot_name()}<" in html and "THE MOUNTAIN IS THE JOURNEY" in js
     assert CREDIT in js and "prefers-reduced-motion" in js
     www = root / "android/app/src/main/assets/www"
-    for f in ("splash.html", "splash.js"):
+    for f in ("splash.html", "splash.js", "helmet.js", "logo.svg", "backdrop.svg"):
         assert (www / f).read_text(encoding="utf-8") == (root / "amrit/robot/ui" / f).read_text(encoding="utf-8"), f
     for cmd in ("splash_ready", "splash_done"):
         assert f'invoke("{cmd}")' in js and f"fn {cmd}(" in rs

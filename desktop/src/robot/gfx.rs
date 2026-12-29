@@ -53,13 +53,6 @@ pub fn poly(pts: &[P], close: bool) -> Option<Path> {
     pb.finish()
 }
 
-pub fn quad(a: P, c: P, b: P) -> Option<Path> {
-    let mut pb = PathBuilder::new();
-    pb.move_to(a.0, a.1);
-    pb.quad_to(c.0, c.1, b.0, b.1);
-    pb.finish()
-}
-
 pub fn round_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
     let r = r.min(w / 2.0).min(h / 2.0);
     let k = 0.5523 * r;
@@ -228,6 +221,7 @@ impl<'a> Cv<'a> {
         self.ts = self.ts.pre_scale(sx, sy);
     }
 
+    #[allow(dead_code)] // no drawing needs it now; kept with its cost test
     pub fn clip(&mut self, path: Option<Path>) {
         let Some(path) = path else { return };
         match self.mask.as_mut() {

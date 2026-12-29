@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Amrit" parent="Theme.AppCompat.NoActionBar">
-        <item name="android:windowBackground">@color/midnight</item>
-        <item name="android:statusBarColor">@color/midnight</item>
-        <item name="android:navigationBarColor">@color/midnight</item>
-        <item name="colorAccent">@color/racing_red</item>
+        <item name="android:windowBackground">@color/slate</item>
+        <item name="android:statusBarColor">@color/slate</item>
+        <item name="android:navigationBarColor">@color/slate</item>
+        <item name="colorAccent">@color/cyan</item>
     </style>
 </resources>

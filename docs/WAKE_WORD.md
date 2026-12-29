@@ -20,7 +20,7 @@ listening" works too, also from the phone; switching it on only works at the lap
 ## What you see and hear
 
 An animation opens low in the middle of the screen when she hears her name or you hold the talk key:
-a red crystal in a dark lattice. It opens with your voice, closes and spins while she thinks, and
+a sphere of cyan and amber sparks. It opens with your voice, closes and spins while she thinks, and
 pulses while she speaks. Your words and the start of her answer show below it. Clicks go through it.
 It exists only during a turn, so it costs nothing the rest of the time.
 

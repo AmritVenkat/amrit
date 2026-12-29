@@ -1,7 +1,7 @@
 """The robot's menu: a HUD ring of buttons that fans out around Touge (no dropdown list).
 
 Main actions sit on an outer arc, quick toggles on a short inner arc, both facing the
-middle of the screen so they never fall off an edge. Contour lines and
+middle of the screen so they never fall off an edge. Display rings and
 tick marks sit behind them. Buttons fly out from Touge one after another (30 ms apart,
 a short overshoot), the hovered one grows and its name shows in the readout above the
 ring. Arrow keys / Tab move, Enter runs, Esc or a click outside closes. With Windows
@@ -14,16 +14,16 @@ import math
 import time
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QApplication, QWidget
 
 from amrit.naming import bot_name
 from amrit.robot.chip import ICON_FONT, MenuItem
 
-RED = QColor("#F2383A")
-ICE = QColor("#F1ECE2")
-GOLD = QColor("#F5B82E")
-INK = QColor(12, 13, 15, 238)
+CYAN = QColor("#37D5E3")
+ICE = QColor("#F4F4F0")
+GOLD = QColor("#FFB02E")
+INK = QColor(16, 24, 29, 238)
 HUD = "Bahnschrift"
 
 SIZE = 580
@@ -127,45 +127,39 @@ class RadialMenu(QWidget):
         p.translate(c)
         p.rotate(spin)
         p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor(215, 20, 26, 70), 1))
+        p.setPen(QPen(QColor(55, 213, 227, 70), 1))
         p.drawArc(QRectF(-R_OUT - 30, -R_OUT - 30, 2 * (R_OUT + 30), 2 * (R_OUT + 30)),
                   0, int(360 * 16 * ring))
-        p.setPen(QPen(QColor(215, 20, 26, 110), 1))
+        p.setPen(QPen(QColor(55, 213, 227, 110), 1))
         for k in range(0, 120, 2):
             a = math.radians(k * 3)
             r0, r1 = R_OUT + 30, R_OUT + (36 if k % 10 == 0 else 33)
             p.drawLine(QPointF(r0 * math.cos(a), r0 * math.sin(a)),
                        QPointF(r1 * math.cos(a), r1 * math.sin(a)))
-        p.setPen(QPen(QColor(245, 184, 46, 150), 2.2, Qt.SolidLine, Qt.RoundCap))
+        p.setPen(QPen(QColor(255, 176, 46, 150), 2.2, Qt.SolidLine, Qt.RoundCap))
         p.drawArc(QRectF(-R_OUT - 22, -R_OUT - 22, 2 * (R_OUT + 22), 2 * (R_OUT + 22)),
                   int(30 * 16), int(50 * 16 * ring))
-        p.setPen(QPen(QColor(215, 20, 26, 190), 2.2, Qt.SolidLine, Qt.RoundCap))
+        p.setPen(QPen(QColor(55, 213, 227, 190), 2.2, Qt.SolidLine, Qt.RoundCap))
         p.drawArc(QRectF(-R_OUT - 22, -R_OUT - 22, 2 * (R_OUT + 22), 2 * (R_OUT + 22)),
                   int(210 * 16), int(80 * 16 * ring))
         p.restore()
 
-        # the mountain round Touge: contour lines, as on a survey map
+        # two rings of the display, each with gaps, turning against each other
         p.save()
         p.translate(c)
         p.setBrush(Qt.NoBrush)
-        turn = 0.0 if self.reduced else now * 0.12
-        for k, r in enumerate((78, 96, 118, 140, 164, 188)):
-            p.setPen(QPen(QColor(241, 236, 226, int((80 if k == 2 else 42) * ring)),
-                          1.4 if k == 2 else 0.8))
-            pts = []
-            for j in range(72):
-                a = j * math.pi / 36
-                rr = r * ring * (1 + 0.035 * math.sin(a * 3 + turn + k * 0.5)
-                                 + 0.02 * math.sin(a * 5 - turn + k))
-                pts.append(QPointF(rr * math.cos(a), rr * math.sin(a)))
-            p.drawPolygon(QPolygonF(pts))
+        for r, way, a in ((74, 1, 76), (R_OUT - 34, -1, 41)):
+            p.setPen(QPen(QColor(220, 230, 234, int(a * ring)), 1, Qt.SolidLine, Qt.FlatCap))
+            for k in range(3):
+                p.drawArc(QRectF(-r * ring, -r * ring, 2 * r * ring, 2 * r * ring),
+                          int(-(way * spin * 1.5 + k * 120) * 16), -84 * 16)
         p.restore()
 
         # links from Touge to each button
         for i, pt in enumerate(self.pos_):
             t = _back(self._progress(i))
             q = QPointF(c.x() + (pt.x() - c.x()) * t, c.y() + (pt.y() - c.y()) * t)
-            col = QColor(215, 20, 26, 90 if i == self.hover else 28)
+            col = QColor(55, 213, 227, 90 if i == self.hover else 28)
             p.setPen(QPen(col, 1, Qt.DashLine if i != self.hover else Qt.SolidLine))
             d = math.hypot(q.x() - c.x(), q.y() - c.y()) or 1
             p.drawLine(QPointF(c.x() + (q.x() - c.x()) / d * 62, c.y() + (q.y() - c.y()) / d * 62),
@@ -180,7 +174,7 @@ class RadialMenu(QWidget):
             q = QPointF(c.x() + (pt.x() - c.x()) * t, c.y() + (pt.y() - c.y()) * t)
             hov = i == self.hover
             r = BTN * (1.14 if hov else 1.0) * (0.6 + 0.4 * min(1.0, pr * 1.4))
-            accent = GOLD if it.accent else RED
+            accent = GOLD if it.accent else CYAN
             p.setOpacity(fade * min(1.0, pr * 2))
             if hov:
                 p.setPen(Qt.NoPen)
@@ -195,7 +189,7 @@ class RadialMenu(QWidget):
             p.drawText(QRectF(q.x() - r, q.y() - r, 2 * r, 2 * r), Qt.AlignCenter, it.icon)
             if it.hint and it.hint.isdigit():
                 b = QPointF(q.x() + r * 0.72, q.y() - r * 0.72)
-                p.setPen(QPen(QColor(12, 13, 15), 1.5))
+                p.setPen(QPen(QColor(16, 24, 29), 1.5))
                 p.setBrush(GOLD)
                 p.drawEllipse(b, 8, 8)
                 p.setFont(self.f_badge)
@@ -221,7 +215,7 @@ class RadialMenu(QWidget):
         box = QRectF(anchor.x() - w / 2, anchor.y() - 20, w, 40 if sub else 26)
         path = QPainterPath()
         path.addRoundedRect(box, 4, 4)
-        p.setPen(QPen(QColor(215, 20, 26, 120), 1))
+        p.setPen(QPen(QColor(55, 213, 227, 120), 1))
         p.setBrush(INK)
         p.drawPath(path)
         p.setFont(self.f_label)
@@ -229,7 +223,7 @@ class RadialMenu(QWidget):
         p.drawText(QRectF(box.left(), box.top() + 4, box.width(), 18), Qt.AlignCenter, text)
         if sub:
             p.setFont(self.f_status)
-            p.setPen(QColor(170, 166, 157))
+            p.setPen(QColor(163, 177, 185))
             p.drawText(QRectF(box.left() + 8, box.top() + 21, box.width() - 16, 16), Qt.AlignCenter,
                        QFontMetrics(self.f_status).elidedText(sub, Qt.ElideRight, int(box.width() - 16)))
 

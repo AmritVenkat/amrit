@@ -149,7 +149,7 @@ class Bubble(QWidget):
         self.label = QLabel(self)
         self.label.setWordWrap(True)
         self.label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.label.setStyleSheet("color:#EDE8DE; font: 10pt 'Segoe UI Variable Text';")
+        self.label.setStyleSheet("color:#E9EEF0; font: 10pt 'Segoe UI Variable Text';")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 10, 14, 16)
         lay.addWidget(self.label)
@@ -170,7 +170,7 @@ class Bubble(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -9)
         p.setPen(QPen(QColor(255, 255, 255, 22), 1))
-        p.setBrush(QColor(22, 24, 27, 245))
+        p.setBrush(QColor(26, 37, 44, 245))
         p.drawRoundedRect(r, 16, 16)
         p.setPen(Qt.NoPen)
         p.drawPolygon([QPoint(int(r.right()) - 46, int(r.bottom()) - 1),
@@ -184,7 +184,7 @@ class Bubble(QWidget):
 # ---- a road across the screen ------------------------------------------------------
 
 class StrikeOverlay(QWidget):
-    """A click-through, full-screen layer: when a task finishes a red mountain road winds from
+    """A click-through, full-screen layer: when a task finishes a lit mountain road winds from
     Touge up to the top of the screen, plants a road sign there and fades. Lives ~1.2 s. No
     flashing at all."""
 
@@ -661,11 +661,11 @@ def main(with_voice: bool = True) -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     app.setFont(QFont("Segoe UI Variable Text", 9))
-    app.setStyleSheet("QInputDialog, QMessageBox{background:#16181B;color:#EDE8DE}"
-                      "QLineEdit{background:#1D2024;color:#EDE8DE;border:1px solid #34383D;"
+    app.setStyleSheet("QInputDialog, QMessageBox{background:#1A252C;color:#E9EEF0}"
+                      "QLineEdit{background:#1E2A32;color:#E9EEF0;border:1px solid #3A4A54;"
                       "border-radius:8px;padding:6px 8px}"
-                      "QPushButton{background:#24282C;color:#EDE8DE;border:0;border-radius:8px;"
-                      "padding:6px 14px} QLabel{color:#EDE8DE}")
+                      "QPushButton{background:#22303A;color:#E9EEF0;border:0;border-radius:8px;"
+                      "padding:6px 14px} QLabel{color:#E9EEF0}")
     r = Robot(with_voice=with_voice)
     app.aboutToQuit.connect(r.shutdown)
     r.show()

@@ -6,11 +6,12 @@
 //! own functions (allow-listed daemon methods only).
 
 mod face;
+mod helmet;
 mod gfx;
 mod orb;
 
 use orb::{Mode, Orb};
-use face::{draw_road, road_sign, Face, Rng, GOLD, RED, WHITE};
+use face::{draw_road, road_sign, Face, Rng, CYAN, GOLD, WHITE};
 use gfx::*;
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -427,8 +428,8 @@ fn free_dib(slot: &mut Option<Dib>) {
 
 const SHOT_LIFE: f32 = 1.2;
 
-/// A click-through layer for the road shot: when a task finishes a red mountain road runs from
-/// Touge's glove up toward the middle of the screen and plants a route sign there, then fades
+/// A click-through layer for the road shot: when a task finishes a lit mountain road runs from
+/// Touge's hand up toward the middle of the screen and plants a route sign there, then fades
 /// (~1.2 s, no flashing). The window covers only the road's box, so frames stay cheap.
 struct Shot {
     hwnd: HWND,
@@ -1596,7 +1597,7 @@ impl Robot {
         let s = self.scale;
         let seed = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(9);
         let mut rng = Rng::new(seed);
-        // the glove, from the face's 120x128 box to the robot box, then to the screen
+        // the hand, from the face's 120x128 box to the robot box, then to the screen
         let k = (ROBOT / 120.0).min(ROBOT / 128.0);
         let hand = self.face.hand();
         let (ox, oy) = ((ROBOT - 120.0 * k) / 2.0, (ROBOT - 128.0 * k) / 2.0);
@@ -1792,7 +1793,7 @@ impl Robot {
         c.save();
         c.alpha = alpha;
         c.translate(x + slide, y);
-        c.fill(round_rect(0.0, 0.0, w, h, h / 2.0), col([18.0, 20.0, 23.0], 0.96));
+        c.fill(round_rect(0.0, 0.0, w, h, h / 2.0), col([20.0, 28.0, 34.0], 0.96));
         c.stroke(round_rect(0.5, 0.5, w - 1.0, h - 1.0, h / 2.0), col([255.0; 3], 0.09), 1.0);
         let (ix, iy) = (19.0, h / 2.0);
         match self.chip.state {
@@ -1805,19 +1806,19 @@ impl Robot {
                     let p = (ix + 7.0 * t.cos(), iy + 7.0 * t.sin());
                     if k == 0 { pb.move_to(p.0, p.1) } else { pb.line_to(p.0, p.1) }
                 }
-                c.stroke(pb.finish(), col(hex("#F2383A"), 1.0), 2.0);
+                c.stroke(pb.finish(), col(hex("#37D5E3"), 1.0), 2.0);
             }
-            "done" => c.stroke(poly(&[(ix - 4.5, iy + 0.5), (ix - 1.2, iy + 3.5), (ix + 4.5, iy - 3.5)], false), col(hex("#F1ECE2"), 1.0), 2.0),
+            "done" => c.stroke(poly(&[(ix - 4.5, iy + 0.5), (ix - 1.2, iy + 3.5), (ix + 4.5, iy - 3.5)], false), col(hex("#F4F4F0"), 1.0), 2.0),
             "error" => {
-                c.stroke(line((ix, iy - 5.0), (ix, iy + 1.5)), col(hex("#FF8A7A"), 1.0), 2.0);
-                c.fill(ell(ix, iy + 4.8, 1.2, 1.2), col(hex("#FF8A7A"), 1.0));
+                c.stroke(line((ix, iy - 5.0), (ix, iy + 1.5)), col(hex("#FF8A5C"), 1.0), 2.0);
+                c.fill(ell(ix, iy + 4.8, 1.2, 1.2), col(hex("#FF8A5C"), 1.0));
             }
-            _ => c.fill(ell(ix, iy, 3.0, 3.0), col(hex("#F2383A"), 1.0)),
+            _ => c.fill(ell(ix, iy, 3.0, 3.0), col(hex("#37D5E3"), 1.0)),
         }
-        c.text(&self.chip.text, 38.0, iy, 12.0, col(hex("#F1ECE2"), 1.0), Font::Ui, Align::Left, 0.0);
+        c.text(&self.chip.text, 38.0, iy, 12.0, col(hex("#F4F4F0"), 1.0), Font::Ui, Align::Left, 0.0);
         if self.chip.state == "busy" {
             let secs = format!("{}s", (now - self.chip.started).max(0.0).round() as i64);
-            c.text(&secs, w - 36.0, iy, 11.0, col(hex("#A19D94"), 1.0), Font::Ui, Align::Left, 0.0);
+            c.text(&secs, w - 36.0, iy, 11.0, col(hex("#9AA9B2"), 1.0), Font::Ui, Align::Left, 0.0);
         }
         c.restore();
     }
@@ -1833,8 +1834,8 @@ impl Robot {
         let el = now - self.menu.t0;
         let ring = if self.reduced { 1.0 } else { (el / 0.3).clamp(0.0, 1.0) };
         let spin = if self.reduced { 0.0 } else { el * 14.0 };
-        let disc = col([10.0, 11.0, 13.0], 0.0);
-        let g = radial(cc, cc, R_OUT + 34.0, &[(0.0, disc), (0.3, col([10.0, 11.0, 13.0], 0.72)), (1.0, col([10.0, 11.0, 13.0], 0.86))]);
+        let disc = col([15.0, 22.0, 27.0], 0.0);
+        let g = radial(cc, cc, R_OUT + 34.0, &[(0.0, disc), (0.3, col([15.0, 22.0, 27.0], 0.72)), (1.0, col([15.0, 22.0, 27.0], 0.86))]);
         c.fill_shader(ell(cc, cc, (R_OUT + 34.0) * ring, (R_OUT + 34.0) * ring), g);
         let arc_path = |r: f32, a0: f32, a1: f32| {
             let mut pb = tiny_skia::PathBuilder::new();
@@ -1847,26 +1848,26 @@ impl Robot {
         };
         c.save();
         c.translate(cc, cc);
-        c.stroke_butt(arc_path(R_OUT + 30.0, 0.0, 360.0 * ring), col(hex("#F2383A"), 0.35), 1.0);
+        c.stroke_butt(arc_path(R_OUT + 30.0, 0.0, 360.0 * ring), col(hex("#37D5E3"), 0.35), 1.0);
         c.rotate(spin);
         for k in 0..60 {
             let a = (k as f32 * 6.0).to_radians();
             let (r0, r1) = (R_OUT + 30.0, R_OUT + if k % 5 == 0 { 36.0 } else { 33.0 });
-            let tick = if k >= 48 { col(hex(RED), 0.8) } else { col(hex(WHITE), if k % 5 == 0 { 0.45 } else { 0.2 }) };
+            let tick = if k >= 48 { col(hex(CYAN), 0.8) } else { col(hex(WHITE), if k % 5 == 0 { 0.45 } else { 0.2 }) };
             c.stroke_butt(line((r0 * a.cos(), r0 * a.sin()), (r1 * a.cos(), r1 * a.sin())), tick, 1.2);
         }
-        c.stroke_butt(arc_path(R_OUT + 24.0, 288.0, 354.0), col(hex(RED), 0.85), 3.0);
+        c.stroke_butt(arc_path(R_OUT + 24.0, 288.0, 354.0), col(hex(CYAN), 0.85), 3.0);
         c.restore();
-        // contour lines of the pass, from the robot out to the rim
-        for q in 0..5 {
-            let base = 74.0 + (R_OUT - 58.0) / 5.0 * q as f32;
-            let pts: Vec<P> = (0..60).map(|i| {
-                let a = i as f32 * std::f32::consts::TAU / 60.0;
-                let r = base * ring * (1.0 + 0.05 * (a * 3.0 + q as f32 * 0.5).sin() + 0.025 * (a * 2.0 + 1.3).sin());
-                (cc + r * a.cos(), cc + r * a.sin())
-            }).collect();
-            c.stroke_butt(poly(&pts, true), col(hex(WHITE), if q == 2 { 0.13 } else { 0.08 }), if q == 2 { 1.3 } else { 0.8 });
+        // two rings of the display, each with gaps, turning against each other
+        c.save();
+        c.translate(cc, cc);
+        for (r, dir, a) in [(74.0f32, 1.0f32, 0.30f32), (R_OUT - 34.0, -1.0, 0.16)] {
+            for k in 0..3 {
+                let from = dir * spin * 1.5 + k as f32 * 120.0;
+                c.stroke_butt(arc_path(r * ring, from, from + 84.0), col(hex(WHITE), a), 1.0);
+            }
         }
+        c.restore();
         for (i, &(x, y)) in self.menu.pos.iter().enumerate() {
             let t = ease_back(self.progress(i, now));
             let (qx, qy) = (cc + (x - cc) * t, cc + (y - cc) * t);
@@ -1874,9 +1875,9 @@ impl Robot {
             let a = (cc + (qx - cc) / d * 62.0, cc + (qy - cc) / d * 62.0);
             let b = (cc + (qx - cc) / d * (d - BTN), cc + (qy - cc) / d * (d - BTN));
             if i as i32 == self.menu.hover {
-                c.stroke_butt(line(a, b), col(hex("#F2383A"), 0.35), 1.0);
+                c.stroke_butt(line(a, b), col(hex("#37D5E3"), 0.35), 1.0);
             } else {
-                c.stroke_dash(line(a, b), col(hex("#F2383A"), 0.11), 1.0, &[4.0, 2.0]);
+                c.stroke_dash(line(a, b), col(hex("#37D5E3"), 0.11), 1.0, &[4.0, 2.0]);
             }
         }
         for (i, it) in self.menu.items.iter().enumerate() {
@@ -1889,18 +1890,18 @@ impl Robot {
             let (qx, qy) = (cc + (x - cc) * t, cc + (y - cc) * t);
             let hov = i as i32 == self.menu.hover;
             let r = BTN * if hov { 1.14 } else { 1.0 } * (0.6 + 0.4 * (pr * 1.4).min(1.0));
-            let acc = if it.accent { hex(GOLD) } else { hex("#F1ECE2") };
+            let acc = if it.accent { hex(GOLD) } else { hex("#F4F4F0") };
             c.alpha = fade * (pr * 2.0).min(1.0);
             if hov {
                 c.fill(ell(qx, qy, r + 7.0, r + 7.0), col(acc, 55.0 / 255.0));
             }
-            c.fill(ell(qx, qy, r, r), if hov { col(acc, 60.0 / 255.0) } else { col([18.0, 20.0, 23.0], 0.96) });
+            c.fill(ell(qx, qy, r, r), if hov { col(acc, 60.0 / 255.0) } else { col([20.0, 28.0, 34.0], 0.96) });
             c.stroke(ell(qx, qy, r, r), if hov { col(acc, 1.0) } else { col(acc, 120.0 / 255.0) }, if hov { 1.6 } else { 1.1 });
             c.text(&it.icon.to_string(), qx, qy, 16.0, if hov { col(hex("#FFFFFF"), 1.0) } else { col(acc, 1.0) }, Font::Icons, Align::Center, 0.0);
             if !it.hint.is_empty() && it.hint.chars().all(|ch| ch.is_ascii_digit()) {
                 let (bx, by) = (qx + r * 0.72, qy - r * 0.72);
                 c.fill(ell(bx, by, 8.0, 8.0), col(hex(GOLD), 1.0));
-                c.stroke(ell(bx, by, 8.0, 8.0), col([10.0, 11.0, 13.0], 1.0), 1.5);
+                c.stroke(ell(bx, by, 8.0, 8.0), col([15.0, 22.0, 27.0], 1.0), 1.5);
                 let h2: String = it.hint.chars().take(2).collect();
                 c.text(&h2, bx, by, 10.7, col([40.0, 26.0, 0.0], 1.0), Font::Semi, Align::Center, 0.0);
             }
@@ -1925,11 +1926,11 @@ impl Robot {
         }
         let w = (tw.max(c.measure(&sub_s, 12.0, Font::Ui, 1.0)) + 28.0).min(220.0);
         let h = if sub.is_empty() { 26.0 } else { 40.0 };
-        c.fill(round_rect(ax - w / 2.0, ay - 20.0, w, h, 4.0), col([18.0, 20.0, 23.0], 0.96));
-        c.stroke(round_rect(ax - w / 2.0, ay - 20.0, w, h, 4.0), col(hex("#F2383A"), 0.47), 1.0);
+        c.fill(round_rect(ax - w / 2.0, ay - 20.0, w, h, 4.0), col([20.0, 28.0, 34.0], 0.96));
+        c.stroke(round_rect(ax - w / 2.0, ay - 20.0, w, h, 4.0), col(hex("#37D5E3"), 0.47), 1.0);
         c.text(&text, ax, ay - 7.0, 14.7, col(colr, 1.0), Font::Semi, Align::Center, 2.0);
         if !sub.is_empty() {
-            c.text(&sub_s, ax, ay + 10.0, 12.0, col([161.0, 157.0, 148.0], 1.0), Font::Ui, Align::Center, 1.0);
+            c.text(&sub_s, ax, ay + 10.0, 12.0, col([154.0, 169.0, 178.0], 1.0), Font::Ui, Align::Center, 1.0);
         }
         c.restore();
     }

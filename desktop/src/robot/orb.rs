@@ -1,6 +1,6 @@
 //! The assistant animation: what appears low in the middle of the screen while Touge listens,
 //! thinks and speaks. In its middle there is no fixed thing but light: about a thousand sparks,
-//! in her red and black, that fly together when she is called and take a new form for each state.
+//! in her cyan and amber, that fly together when she is called and take a new form for each state.
 //! Only drawing and motion live here; `mod.rs` owns the window.
 
 use super::face::WHITE;
@@ -12,10 +12,10 @@ use tiny_skia::{PathBuilder, Pixmap};
 pub const W: f32 = 460.0;
 pub const H: f32 = 392.0;
 const C: P = (W / 2.0, 158.0);
-const RED: Rgb = [255.0, 46.0, 77.0];
-const HOT: Rgb = [255.0, 150.0, 164.0];
-const DEEP: Rgb = [122.0, 8.0, 30.0];
-const INK: Rgb = [9.0, 5.0, 10.0];
+const CYAN: Rgb = [55.0, 213.0, 227.0];
+const HOT: Rgb = [255.0, 205.0, 120.0];
+const DEEP: Rgb = [14.0, 88.0, 112.0];
+const INK: Rgb = [9.0, 15.0, 19.0];
 const BARS: usize = 72;
 const TEXT_W: f32 = 400.0;
 
@@ -248,7 +248,7 @@ impl Orb {
             pb.move_to(p.0, p.1);
             pb.line_to(q.0, q.1);
         }
-        c.stroke(quiet.finish(), col(RED, 0.75), 2.2);
+        c.stroke(quiet.finish(), col(CYAN, 0.75), 2.2);
         c.stroke(loud.finish(), col(HOT, 0.95), 2.2);
         let mut thin = PathBuilder::new();
         let mut thick = PathBuilder::new();
@@ -257,8 +257,8 @@ impl Orb {
             arc(&mut thin, 140.0, a, 1.35);
             arc(&mut thick, 140.0, a + 1.5, 0.22 + 0.25 * think);
         }
-        c.stroke(thin.finish(), col(RED, 0.35), 1.0);
-        c.stroke(thick.finish(), col(RED, 0.9), 3.0);
+        c.stroke(thin.finish(), col(CYAN, 0.35), 1.0);
+        c.stroke(thick.finish(), col(CYAN, 0.9), 3.0);
         if think > 0.02 {
             // two comets chase each other while she thinks
             for i in 0..2 {
@@ -266,7 +266,7 @@ impl Orb {
                 for s in 0..6 {
                     let mut pb = PathBuilder::new();
                     arc(&mut pb, 122.0, head - 0.17 * (s + 1) as f32, 0.17);
-                    c.stroke_butt(pb.finish(), col(mix(HOT, RED, s as f32 / 5.0), think * (1.0 - s as f32 / 6.0)), 3.4 - 0.4 * s as f32);
+                    c.stroke_butt(pb.finish(), col(mix(HOT, CYAN, s as f32 / 5.0), think * (1.0 - s as f32 / 6.0)), 3.4 - 0.4 * s as f32);
                 }
                 let p = at(122.0, head);
                 c.fill(ell(p.0, p.1, 3.6, 3.6), col(WHITE_RGB, think));
@@ -286,7 +286,7 @@ impl Orb {
     }
 
     fn heart(&self, c: &mut Cv, r: f32, a: f32) {
-        let g = radial(C.0, C.1, r, &[(0.0, col(HOT, a)), (0.2, col(RED, a * 0.7)), (0.55, col(RED, a * 0.22)), (1.0, col(RED, 0.0))]);
+        let g = radial(C.0, C.1, r, &[(0.0, col(HOT, a)), (0.2, col(CYAN, a * 0.7)), (0.55, col(CYAN, a * 0.22)), (1.0, col(CYAN, 0.0))]);
         c.fill_shader(ell(C.0, C.1, r, r), g);
     }
 
@@ -334,7 +334,7 @@ impl Orb {
             let p = [(p[0] * k - p[1] * s) * far, (p[0] * s + p[1] * k) * far, p[2]];
             let near = ((p[2] + 90.0) / 180.0).clamp(0.0, 1.0);
             let hot = (near * 0.75 + lv * 0.5 - 0.25 + 0.3 * odd).clamp(0.0, 1.0);
-            let color = if hot < 0.6 { mix(DEEP, RED, hot / 0.6) } else { mix(RED, WHITE_RGB, (hot - 0.6) / 0.4 * 0.8) };
+            let color = if hot < 0.6 { mix(DEEP, CYAN, hot / 0.6) } else { mix(CYAN, WHITE_RGB, (hot - 0.6) / 0.4 * 0.8) };
             let size = lerp(0.75, 1.5, near) * if i % 41 == 0 { 1.9 } else { 1.0 };
             self.put(c, p, size, color, (0.25 + 0.75 * near) * come * o);
         }
@@ -350,9 +350,9 @@ impl Orb {
         let lean = 1.22 + 0.05 * (t * 0.7).sin();
         for back in [true, false] {
             if !back {
-                c.fill(ell(C.0, C.1, hole, hole), col([2.0, 0.0, 2.0], o));
+                c.fill(ell(C.0, C.1, hole, hole), col([2.0, 6.0, 8.0], o));
                 c.stroke(ell(C.0, C.1, hole + 1.0, hole + 1.0), col(HOT, 0.95 * o), 1.8);
-                c.stroke(ell(C.0, C.1, hole + 4.0, hole + 4.0), col(RED, 0.45 * o), 3.0);
+                c.stroke(ell(C.0, C.1, hole + 4.0, hole + 4.0), col(CYAN, 0.45 * o), 3.0);
             }
             for i in 0..SPARKS {
                 let f = (i as f32 + 0.5) / SPARKS as f32;
@@ -373,7 +373,7 @@ impl Orb {
                 // the side that turns toward us burns brighter
                 let toward = 0.5 - 0.5 * a.cos();
                 let hot = (0.95 - f * 0.9 + 0.25 * toward + 0.3 * lv).clamp(0.0, 1.0);
-                let color = if hot < 0.6 { mix(DEEP, RED, hot / 0.6) } else { mix(RED, WHITE_RGB, (hot - 0.6) / 0.4 * 0.85) };
+                let color = if hot < 0.6 { mix(DEEP, CYAN, hot / 0.6) } else { mix(CYAN, WHITE_RGB, (hot - 0.6) / 0.4 * 0.85) };
                 let bright = (0.30 + 0.70 * toward) * (1.0 - 0.45 * f) * come * o;
                 self.put(c, [v[0] * far, v[1] * far, v[2]], 1.35 - 0.4 * f, color, bright);
                 // light from behind the star bends over and under it
@@ -399,7 +399,7 @@ impl Orb {
         let y = 312.0;
         let r = round_rect(C.0 - w / 2.0, y, w, h, 15.0);
         c.fill(r.clone(), col(INK, 0.86));
-        c.stroke(r, col(RED, 0.5), 1.0);
+        c.stroke(r, col(CYAN, 0.5), 1.0);
         c.text(label, C.0, y + 15.0, 11.0, col(HOT, 1.0), Font::Semi, Align::Center, 3.0);
         for (i, l) in lines.iter().enumerate() {
             c.text(l, C.0, y + 34.0 + 20.0 * i as f32, 15.0, col(hex(WHITE), 1.0), Font::Ui, Align::Center, 0.0);
