@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import re
 from pathlib import Path
 
 # Directory names skipped everywhere (secrets, caches, dependencies, VCS internals).
@@ -79,3 +80,8 @@ def walk(root: Path, max_depth: int = 12):
         dirnames[:] = [n for n in dirnames if not is_denied_dir(d / n)
                        and not (d / n).is_symlink()]
         yield d, dirnames, filenames
+
+
+# names of buttons Touge never presses, whatever was asked: money and destruction stay with the person
+NEVER_CLICK = re.compile(r"\b(pay|buy|purchase|place order|checkout|check out|transfer|donate|"
+                         r"delete|erase|format|uninstall|factory reset)\b", re.I)

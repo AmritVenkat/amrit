@@ -93,6 +93,10 @@ ABOUT_BOT = """What Touge can do (and how):
 - Seeing the screen: "what's on my screen", "explain this error". Touge reads the text of the
   window in use on this laptop only (not pictures, never password or private windows), and also
   uses it to find buttons and check steps. Off until "turn on screen reading" at the laptop.
+- Laptop control: Touge presses buttons and types in any app itself: "scroll down", "next tab",
+  "click Compose", "in settings turn on night light", "take over and ...". Off until "turn on
+  laptop control" at the laptop. Moving the mouse or Esc stops it. Sending, posting and account
+  changes wait for a Yes; it never touches password, bank, payment or command windows.
 - Recipes: after a question that used 2+ tools Touge offers to save it; then
   `touge recipe list|run <name>|add "<request>"|rm <name>`, phone /recipes and /run <name>.
 - Recurring jobs: `touge job add "weekdays 08:00" --recipe <name>` (also "mon,wed,fri 18:00",
@@ -397,7 +401,8 @@ class Agent:
 
         if self.tasks is not None and trigger in chat_actions.INTERACTIVE:
             reply = (self.tasks.direct_switch(user_text, trigger)
-                     or self.tasks.screen_switch(user_text, trigger))
+                     or self.tasks.screen_switch(user_text, trigger)
+                     or self.tasks.pilot.switched(user_text, trigger))
             if reply is None and screen.asks(user_text):
                 if self.tasks.screen_on():
                     return await self._look(user_text, send, emit, run_id)
@@ -406,6 +411,9 @@ class Agent:
                 await send({"type": "chunk", "text": reply})
                 await send({"type": "done", "run_id": run_id, "text": reply, "action": True})
                 return run_id
+
+            if (got := await self._pilot(user_text, trigger, send, emit, run_id)) is not None:
+                return got
 
         if trigger in chat_actions.INTERACTIVE and chats.asks(user_text):
             return await self._chats(user_text, send, emit, run_id)
@@ -423,6 +431,13 @@ class Agent:
                 # never let the small model answer as if it had sent something
                 res = {"text": "I couldn't work out what to send, so nothing was sent. Say it like: "
                                "send hi to Kavish on WhatsApp.", "private": False}
+            if (not res and not about_wa and self.tasks.pilot.on() and len(user_text) <= 600
+                    and tasks.TASK_LIKE.search(user_text)
+                    and not chat_actions.looks_like_action(user_text)):
+                # a request to do something that no fixed step covers
+                got = await self._pilot(user_text, trigger, send, emit, run_id, user_text)
+                if got is not None:
+                    return got
             if res:
                 if res["private"]:
                     self._mark_private(res["text"])
@@ -698,6 +713,27 @@ class Agent:
                       + f'\n<data source="screen">\n{_esc(screen.as_data(seen))}\n</data>')
             answer = [await self._local(system, text, screen.plain(seen), send, emit)]
         return await self._private_done("".join(answer), send, run_id)
+
+    async def _pilot(self, text: str, trigger: str, send: Send, emit, run_id: int,
+                     goal: str | None = None) -> int | None:
+        """Use the window in front for the user, step by step. None: not a request for that."""
+        async def ask(msgs: list[dict], local: bool) -> str:
+            try:
+                return "".join([p async for p in self.router.stream(
+                    "private" if local else "quick", msgs, emit)])
+            except ModelError as e:
+                raise tasks.TaskError("the model on this laptop isn't running, and only it may read "
+                                      "this window" if local else "no model answered") from e
+
+        res = await self.tasks.pilot.handle(text, trigger, ask, emit, goal)
+        if res is None:
+            return None
+        await send({"type": "chunk", "text": res["text"]})
+        if res["private"]:
+            self._mark_private(res["text"])
+        await send({"type": "done", "run_id": run_id, "text": res["text"], "private": res["private"],
+                    "sensitive": res["private"], "action": True})
+        return run_id
 
     async def _chats(self, text: str, send: Send, emit, run_id: int) -> int:
         """A question about the WhatsApp chats the user imported, on the local model only."""

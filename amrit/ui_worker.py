@@ -18,10 +18,13 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from ctypes import wintypes
 from pathlib import Path
 from urllib.parse import quote
+
+from amrit.safety import NEVER_CLICK
 
 VK_RETURN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_END = 0x0D, 0x10, 0x11, 0x12, 0x23
 VK_A, VK_C, VK_V, VK_DELETE = 0x41, 0x43, 0x56, 0x2E
@@ -34,10 +37,6 @@ UIA_INVOKE, UIA_VALUE, UIA_TEXT = 10000, 10002, 10014
 SHELLS = {"cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "openconsole.exe",
           "conhost.exe", "mintty.exe", "wsl.exe", "bash.exe", "python.exe", "regedit.exe",
           "mmc.exe", "taskmgr.exe"}
-# never press these by name, whatever was asked: money and destruction stay with the person
-NEVER_CLICK = re.compile(r"\b(pay|buy|purchase|place order|checkout|check out|transfer|donate|"
-                         r"delete|erase|format|uninstall|factory reset)\b", re.I)
-
 
 class Stop(Exception):
     """A plain-English reason the job could not be done."""
@@ -344,11 +343,24 @@ class UIA:
         return ""
 
     def press(self, el) -> None:
-        try:
-            el.GetCurrentPattern(UIA_INVOKE).QueryInterface(
-                self.api.IUIAutomationInvokePattern).Invoke()
-        except Exception as e:
-            raise Stop("that button could not be pressed") from e
+        api = self.api
+        for pattern, iface, do in (              # a switch, tab or list has no Invoke
+                (UIA_INVOKE, api.IUIAutomationInvokePattern, lambda p: p.Invoke()),
+                (10015, api.IUIAutomationTogglePattern, lambda p: p.Toggle()),
+                (10010, api.IUIAutomationSelectionItemPattern, lambda p: p.Select()),
+                (10005, api.IUIAutomationExpandCollapsePattern, lambda p: p.Expand())):
+            try:
+                got = el.GetCurrentPattern(pattern)
+                if not got:
+                    continue
+                got = got.QueryInterface(iface)
+            except Exception:                    # not that kind of control
+                continue
+            try:
+                return do(got)
+            except Exception as e:               # it may have acted: never try a second way
+                raise Stop("that button could not be pressed") from e
+        raise Stop("that button could not be pressed")
 
     def box_is(self, hwnd, text: str):
         """(the input that holds exactly this text or None, how many inputs there are). A short
@@ -991,20 +1003,28 @@ def do_type(job) -> dict:
     return {"seen": bool(mine) and sum(w in words for w in mine) * 2 >= len(mine)}
 
 
+def same_page(title: str) -> str:
+    """A title without its counts: "(3) Inbox" and "(4) Inbox" are the same page."""
+    return norm(re.sub(r"\d+", "", title))
+
+
 def do_click(job) -> dict:
     """Press one button by its exact name."""
     check_unlocked()
     if NEVER_CLICK.search(job["button"]):
         raise Stop("I don't press that kind of button. Please do it yourself")
-    hwnd, exe, _ = _app_window(job["app"])
+    hwnd, exe, title = _app_window(job["app"])
     if exe in SHELLS:
         raise Stop("I don't control command windows")
+    if job.get("page") and same_page(title) != same_page(job["page"]):
+        raise Stop("that window shows something else now, so I pressed nothing. Ask me again")
     focus(hwnd)
     ui, want = UIA(), norm(job["button"])
     see = bool(job.get("see"))
     before = seen_text(hwnd) if see else ([], 0, 0)
     were = {w[0] for w in windows()} if see else set()
-    hits = wait_for(lambda: [b for b in ui.all(hwnd, UIA_BUTTON, UIA_HYPERLINK, 50011, 50019, 50007)
+    hits = wait_for(lambda: [b for b in ui.all(hwnd, UIA_BUTTON, UIA_HYPERLINK, 50011, 50019, 50007,
+                                               *(PILOT_KINDS if job.get("page") else ()))
                              if norm(ui.name(b)) == want], 3 if see else 8, 0.5)
     spots: list[tuple[int, int]] = []
     if not hits and see:                  # the app hides its buttons: find the words by sight
@@ -1083,6 +1103,280 @@ def cloaked(hwnd) -> bool:
     return bool(v.value)
 
 
+# ---- laptop control (amrit/pilot.py) -------------------------------------------------------
+
+# control type -> what the model calls it
+PILOT_KINDS = {UIA_BUTTON: "button", 50002: "checkbox", 50003: "combo", UIA_EDIT: "box",
+               UIA_HYPERLINK: "link", 50007: "item", 50011: "menu", 50013: "radio", 50019: "tab",
+               50024: "tree", 50031: "button", UIA_DOCUMENT: "box"}
+P_RECT, P_TYPE, P_NAME, P_ENABLED, P_PASSWORD, P_OFFSCREEN = 30001, 30003, 30005, 30010, 30019, 30022
+P_TOGGLE, P_VALUE = 30086, 30045
+MAX_ITEMS = 250
+ADDRESS = re.compile(r"address (?:and search )?bar|enter address|search or enter", re.I)
+PILOT_KEYS = {"back": (VK_MENU, 0x25), "forward": (VK_MENU, 0x27), "refresh": (0x74,),
+              "new tab": (VK_CONTROL, 0x54), "next tab": (VK_CONTROL, 0x09),
+              "previous tab": (VK_CONTROL, VK_SHIFT, 0x09), "close tab": (VK_CONTROL, 0x57),
+              "reopen tab": (VK_CONTROL, VK_SHIFT, 0x54), "zoom in": (VK_CONTROL, 0xBB),
+              "zoom out": (VK_CONTROL, 0xBD), "full screen": (0x7A,),
+              "top": (VK_CONTROL, 0x24), "bottom": (VK_CONTROL, VK_END)}
+NOT_A_WINDOW = ("textinputhost.exe", "lockapp.exe", "clicktodo.exe")
+MOVED = 40                             # pixels: a nudge of the desk is not "stop"
+TAKEN = "you moved the mouse, so it's yours again"
+ESCAPED = "you pressed Esc"
+
+
+class Watch(threading.Thread):
+    """Notices the person taking over: the mouse moves, or Esc. Paused while we act ourselves."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.why, self.ours = "", threading.Event()
+        self.at = self.spot()
+
+    @staticmethod
+    def spot() -> tuple[int, int]:
+        p = wintypes.POINT()
+        user32.GetCursorPos(ctypes.byref(p))
+        return p.x, p.y
+
+    def run(self) -> None:
+        user32.GetAsyncKeyState(0x1B)            # forget an Esc from before
+        while not self.why:
+            if user32.GetAsyncKeyState(0x1B) & 0x8001:
+                self.why = ESCAPED
+            elif self.ours.is_set():
+                self.at = self.spot()
+            else:
+                x, y = self.spot()
+                if abs(x - self.at[0]) + abs(y - self.at[1]) > MOVED:
+                    self.why = TAKEN
+            time.sleep(0.03)
+
+    def check(self) -> None:
+        if self.why:
+            raise Stop(self.why)
+
+
+class PilotSession:
+    """Looks and acts in the window in use, for one request. Decides nothing."""
+
+    def __init__(self):
+        self.ui = UIA()
+        self.els: list = []
+        self.hwnd = 0
+        self.watch = Watch()
+        self.watch.start()
+        r = self.ui.root
+        self.cache = r.CreateCacheRequest()
+        for p in (P_RECT, P_TYPE, P_NAME, P_ENABLED, P_PASSWORD, P_OFFSCREEN, P_TOGGLE, P_VALUE):
+            self.cache.AddProperty(p)
+        self.want = None
+        for t in PILOT_KINDS:
+            c = r.CreatePropertyCondition(P_TYPE, t)
+            self.want = c if self.want is None else r.CreateOrCondition(self.want, c)
+
+    def front(self) -> tuple[int, str, str]:
+        for hwnd, exe, title in windows():
+            if (exe not in OWN and exe not in NOT_A_WINDOW and title != "Program Manager"
+                    and not user32.IsIconic(hwnd) and not cloaked(hwnd)):
+                return hwnd, exe, title
+        raise Stop("no window is open besides mine")
+
+    def site(self, hwnd) -> str:
+        """What the browser's address bar shows."""
+        r = self.ui.root
+        try:
+            found = r.ElementFromHandle(hwnd).FindAllBuildCache(
+                4, r.CreatePropertyCondition(P_TYPE, UIA_EDIT), self.cache)
+            for i in range(found.Length):
+                el = found.GetElement(i)
+                if ADDRESS.search(el.CachedName or ""):
+                    return str(el.GetCachedPropertyValue(P_VALUE) or "")
+        except Exception:
+            pass
+        return ""                          # unknown: treated as private
+
+    def items(self, hwnd) -> list[dict]:
+        """The named, enabled controls on show, in the window's own order."""
+        r, out, els = self.ui.root, [], []
+        try:
+            top = r.ElementFromHandle(hwnd)
+            page = top.FindFirst(4, r.CreatePropertyCondition(P_TYPE, UIA_DOCUMENT))
+            web = bool(page) and page.CurrentFrameworkId == "Chrome"
+            found = (page if web else top).FindAllBuildCache(4, self.want, self.cache)
+            seen = set()
+            for i in range(found.Length):
+                el = found.GetElement(i)
+                name = norm_keep(el.CachedName)
+                kind = PILOT_KINDS.get(el.CachedControlType)
+                box = el.CachedBoundingRectangle
+                if (not kind or not el.CachedIsEnabled or el.CachedIsOffscreen or el.CachedIsPassword
+                        or box.right - box.left < 3 or box.bottom - box.top < 3
+                        or (web and el.CachedControlType == UIA_DOCUMENT)):
+                    continue
+                if not name:
+                    if kind != "box":
+                        continue           # nobody could say what it does
+                    name = "text box"
+                spot = (kind, name, box.left, box.top)
+                if spot in seen:
+                    continue
+                seen.add(spot)
+                row = {"id": len(els), "n": len(els) + 1, "kind": kind, "name": name[:120]}
+                if kind in ("checkbox", "button"):
+                    on = el.GetCachedPropertyValue(P_TOGGLE)
+                    if on in (0, 1) and _can_toggle(el):
+                        row["on"], row["kind"] = bool(on), "switch" if kind == "button" else kind
+                if kind == "box":
+                    row["full"] = bool(str(el.GetCachedPropertyValue(P_VALUE) or "").strip())
+                els.append(el)
+                out.append(row)
+                if len(out) >= MAX_ITEMS:
+                    break
+        except Exception:                  # the page changed under us: look again
+            return []
+        self.els = els
+        return out
+
+    def look(self, quick: bool = False, settle: bool = False) -> dict:
+        hwnd, exe, title = self.front()
+        self.hwnd = hwnd
+        out = {"app": exe.removesuffix(".exe"), "title": title, "items": [],
+               "site": self.site(hwnd) if exe in BROWSERS else ""}
+        # not even listed: the caller refuses these windows
+        if quick or SECRET.search(f"{exe} {title}") or exe in SHELLS:
+            return out
+        end, was = time.monotonic() + (3 if settle else 1.5), None
+        while True:                        # two looks alike: it stopped loading
+            self.watch.check()
+            now = self.items(hwnd)
+            sign = [(i["kind"], i["name"], i.get("on")) for i in now]
+            if (sign and sign == was) or time.monotonic() > end:
+                break
+            was = sign
+            time.sleep(0.12)
+        out["items"] = now
+        out["title"] = title_of(hwnd) or title
+        if exe in BROWSERS:                # the page may have changed while it loaded
+            out["site"] = self.site(hwnd)
+        return out
+
+    def target(self, step: dict):
+        """The control that was listed under this number, if it is still the same one."""
+        try:
+            el = self.els[step["id"]]
+            same = norm_keep(el.CurrentName)[:120] == step["name"] or step["name"] == "text box"
+        except Exception:
+            same = False
+        if not same:
+            raise Stop("the window changed before I could press that")
+        return el
+
+    def act(self, step: dict) -> None:
+        do, hwnd = step["do"], self.hwnd
+        if not user32.IsWindow(hwnd):
+            raise Stop("that window closed")
+        if exe_of(hwnd) in SHELLS or SECRET.search(title_of(hwnd)):
+            raise Stop("I don't control that window")
+        if do == "keys" and step["keys"] in ("minimize", "maximize"):
+            user32.ShowWindow(hwnd, 6 if step["keys"] == "minimize" else 3)
+            return
+        focus(hwnd)
+        if do == "press":
+            if NEVER_CLICK.search(step["name"]):
+                raise Stop("I don't press that kind of button. Please do it yourself")
+            self.ui.press(self.target(step))
+        elif do == "fill":
+            self.fill(self.target(step), step)
+        elif do == "keys":
+            need_front(hwnd)
+            chord(*PILOT_KEYS[step["keys"]])
+        elif do == "scroll":
+            self.scroll(hwnd, step["way"])
+
+    def scroll(self, hwnd, way: str) -> None:
+        """Turn the wheel over the middle of the window: works whatever has the focus."""
+        r = wintypes.RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(r))
+        x, y = (r.left + r.right) // 2, (r.top + r.bottom) // 2
+        need_front(hwnd)
+        if not part_of(user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(x, y)), 2), hwnd):
+            raise Stop("something covers that window")
+        was = Watch.spot()
+        user32.SetCursorPos(x, y)
+        time.sleep(0.03)
+        for _ in range(5):
+            user32.mouse_event(0x0800, 0, 0, 120 if way == "up" else -120 & 0xFFFFFFFF, 0)
+            time.sleep(0.02)
+        time.sleep(0.05)
+        user32.SetCursorPos(*was)
+
+    def fill(self, el, step: dict) -> None:
+        """Type into this box and no other. Text already in it is replaced only in a search box."""
+        el.SetFocus()
+        if not wait_for(lambda: el.CurrentHasKeyboardFocus, 0.6, 0.05):
+            raise Stop("I could not click into that box")
+        if self.ui.text(el).strip():
+            if not step.get("enter"):
+                raise Stop("that box already has text in it, so I left it alone")
+            need_front(self.hwnd)
+            chord(VK_CONTROL, VK_A)
+        need_front(self.hwnd)
+        type_text(step["text"])
+        want = norm(step["text"])
+        there = wait_for(lambda: want in norm(self.ui.text(el)), 1.5, 0.05)
+        if step.get("enter"):
+            if not there:
+                raise Stop("I typed it but can't see it in that box, so I didn't press Enter")
+            need_front(self.hwnd)
+            if not el.CurrentHasKeyboardFocus:
+                raise Stop("the box lost its place, so I didn't press Enter")
+            chord(VK_RETURN)
+
+    def do(self, step: dict) -> dict:
+        self.watch.check()
+        check_unlocked()
+        if step["do"] == "look":
+            self.watch.ours.set()          # opening a window can move things: start fresh
+            time.sleep(0.05)
+            self.watch.ours.clear()
+            return self.look(bool(step.get("quick")), bool(step.get("settle")))
+        self.watch.ours.set()
+        try:
+            self.act(step)
+            time.sleep(0.05)
+        finally:
+            self.watch.ours.clear()
+        if step["do"] == "keys" and step["keys"] == "close tab":
+            time.sleep(0.2)
+        return self.look(quick=bool(step.get("last")))
+
+
+def norm_keep(s) -> str:
+    """One line, capitals kept."""
+    return " ".join(re.sub(r"[\u200b-\u200f\u2060\ufeff\u00a0]", " ", s or "").split())
+
+
+def _can_toggle(el) -> bool:
+    try:
+        return bool(el.GetCurrentPattern(10015))
+    except Exception:
+        return False
+
+
+def pilot_loop(session, lines, out) -> None:
+    """One JSON step a line in, one JSON answer a line out, until the input closes."""
+    for line in lines:
+        try:
+            got = {"ok": True, **session.do(json.loads(line))}
+        except Stop as e:
+            got = {"ok": False, "error": str(e)}
+        except Exception as e:             # what it says could name things on the screen
+            got = {"ok": False, "error": f"that did not work ({type(e).__name__})"}
+        out.write(json.dumps(got).encode("utf-8") + b"\n")
+        out.flush()
+
+
 JOBS = {"look": do_look, "selected": do_selected, "clip_file": do_clip_file,
         "read_clip": do_read_clip, "whatsapp": do_whatsapp,
         "claude": do_claude, "play": do_play, "player": do_player,
@@ -1094,6 +1388,8 @@ def main() -> None:
         user32.SetProcessDpiAwarenessContext(_P(-4))   # real pixels on scaled screens
         if "warm" in sys.argv:            # started ahead: do the slow part before the job arrives
             UIA()
+        if "pilot" in sys.argv:           # stays for one request, many steps
+            return pilot_loop(PilotSession(), sys.stdin.buffer, sys.stdout.buffer)
         job = json.loads(sys.stdin.buffer.read().decode("utf-8"))
         out = {"ok": True, **JOBS[job["job"]](job)}
     except Stop as e:

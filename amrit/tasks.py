@@ -32,7 +32,7 @@ import time
 from pathlib import Path
 from urllib.parse import quote, quote_plus
 
-from amrit import chats, contacts, desktop_ctl, screen
+from amrit import chats, contacts, desktop_ctl, pilot, screen
 from amrit.connectors import google as gg
 from amrit.redact import redact_obj
 from amrit.safety import expand, is_denied_file, is_denied_name, walk
@@ -383,6 +383,32 @@ class TaskError(Exception):
     """A plain-English reason a step could not be done."""
 
 
+class PilotLink:
+    """One line of JSON out, one back. A step that hangs ends the worker."""
+
+    def __init__(self, p: subprocess.Popen):
+        self.p = p
+
+    def call(self, step: dict, timeout: float = 30) -> dict:
+        late = threading.Timer(timeout, self.p.kill)
+        late.start()
+        try:
+            self.p.stdin.write(json.dumps(step).encode("utf-8") + b"\n")
+            self.p.stdin.flush()
+            out = json.loads(self.p.stdout.readline().decode("utf-8"))
+        except (OSError, ValueError) as e:
+            raise TaskError("the app did not answer in time. Check what it shows") from e
+        finally:
+            late.cancel()
+        if not out.get("ok"):
+            raise TaskError(out.get("error") or "it did not work")
+        return out
+
+    def close(self) -> None:
+        self.p.kill()
+        self.p.communicate()
+
+
 class Machine:
     """The only code here that touches the laptop."""
 
@@ -442,6 +468,13 @@ class Machine:
         if not out.get("ok"):
             raise TaskError(out.get("error") or "it did not work")
         return out
+
+    def pilot(self) -> PilotLink:
+        """A worker that stays for one request and does many steps (amrit/pilot.py)."""
+        try:
+            return PilotLink(self._start("pilot"))
+        except OSError as e:
+            raise TaskError("the part of me that uses apps did not start") from e
 
     def apps(self) -> list[tuple[str, str]]:
         """(name, id) of everything in the Start menu; kept for 10 minutes."""
@@ -654,7 +687,10 @@ def describe(step: dict) -> str:
     if do == "type":
         return f'Type into {step["app"]} (without pressing Enter): "{step["text"]}"'
     if do == "click":
-        return f'Press "{step["button"]}" in {step["app"]}'
+        text = "; ".join(f'"{t}"' for t in step.get("typed") or ())
+        return (f'Press "{step["button"]}" in {step["app"]}'
+                + (f' on the page "{step["page"][:80]}"' if step.get("page") else "")
+                + (f", with {text} typed in" if text else ""))
     if do == "play":
         return f"Play {step['query'] or 'your liked songs'} on {_NAMES.get(step['on'], 'Spotify')}"
     if do == "open_site":
@@ -752,7 +788,8 @@ def perform(step: dict, m: Machine) -> str:
             return f"Typed it into {step['app']}" + (
                 ", but I can't see it there, so check it" if got.get("seen") is False else "")
         if do == "click":
-            got = m.ui("click", 60, app=step["app"], button=step["button"], see=m.see())
+            got = m.ui("click", 60, app=step["app"], button=step["button"], see=m.see(),
+                       **({"page": step["page"]} if step.get("page") else {}))
             return f"Pressed {step['button']} in {step['app']}" + (
                 ", but nothing changed on the screen" if got.get("seen") is False else "")
         if step["via"] == "gmail":
@@ -853,6 +890,7 @@ class Tasks:
         self._last: dict[str, dict] = {}       # trigger -> the last request, for corrections
         self._music: dict = {}                 # what YouTube played last, for "another song"
         self._player = ""                      # where music last played, for "play X" alone
+        self.pilot = pilot.Pilot(self)         # uses the window in front, step by step
 
     def play(self, query: str) -> str:
         """The phone's song search: always Spotify. Blocking; raises TaskError."""
